@@ -62,8 +62,20 @@ class Websearch:
                 "timestamp": search_result["timestamp"],
                 "content": ""
             }
+            pdf_content = []
+            image_content = []
+            prefix = f"[**{search_result['title']}**]({search_result['url']}):"
+            for file in search_result["pdf_content"]:
+                pdf_content.append(f"{prefix}[**{file['title']}**]({file['url']}):\n{file['text']}")
+            for file in search_result["image_content"]:
+                image_content.append(f"{prefix}[**{file['title']}**]({file['url']}):\n{file['text']}")
+            content = search_result["main_content"]
+            if len(pdf_content) > 0:
+                content += "\n" + "\n".join(pdf_content)
+            if len(image_content) > 0:
+                content += "\n" + "\n".join(image_content)
             doc = Document(
-                page_content=search_result["main_content"],
+                page_content=content,
                 metadata=doc_meta
             )
             docs.append(doc)
