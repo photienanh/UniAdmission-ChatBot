@@ -1,12 +1,10 @@
 import os
+from dotenv import load_dotenv
 
-# Set environment variables directly
-os.environ["IS_DEVELOPMENT"] = "True"
-os.environ["JWT_DURATION"] = str(60 * 60)
-os.environ["GEMINI_API_KEY"] = "REDACTED"
-os.environ["BRAVE_API_KEY"] = "REDACTED"
-os.environ["GPT_API_KEY"] = "REDACTED"
+# Load environment variables from .env file
+load_dotenv()
 
+# Get API keys from environment variables
 GEMINI_MODEL = "gemini-2.5-flash-lite"
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
