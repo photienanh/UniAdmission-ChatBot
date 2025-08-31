@@ -20,6 +20,7 @@ async def pre_inference(request: Request, data: WorkerChatRequest) -> WorkerPreI
     pre_inference_call: Callable[[WorkerChatRequest], Awaitable[ModelPreOutput]] = request.app.state.pre_inference
     info: WorkerServerInfo = request.app.state.info
     pre_output = await pre_inference_call(data)
+    pre_output["result_url"] = f'{info["domain"]}/inference/{pre_output["result_url"]}'
     return {
         "info": info,
         "pre_output": pre_output
@@ -27,6 +28,13 @@ async def pre_inference(request: Request, data: WorkerChatRequest) -> WorkerPreI
 
 @router.get("/inference/{stream_id}")
 async def inference(request: Request, stream_id: str):
+    inference:  Callable[[str], AsyncGenerator[str, None]] = request.app.state.inference
+    generator = inference(stream_id)
+    return StreamingResponse(generator)
+
+@router.post("/inference/{stream_id}")
+async def inference_post(request: Request, stream_id: str):
+    """Bypass ngrok"""
     inference:  Callable[[str], AsyncGenerator[str, None]] = request.app.state.inference
     generator = inference(stream_id)
     return StreamingResponse(generator)
