@@ -4,8 +4,6 @@ from .utils import MergeNeighbor, MergeTable, CmdLogger
 from .components import *
 from .config import *
 
-# All pipeline with openai api -> To generate training data
-
 class DataRetriever:
     """
     Has two phases:\n
