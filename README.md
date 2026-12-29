@@ -111,6 +111,7 @@ data/
 └── school_domains/ danh sách tên miền các trường và notebook sinh ra nó (không còn dùng trong ứng dụng)
 scripts/           crawl và định dạng dữ liệu các trường
 kaggle/            notebook chạy Qwen3-4B bằng vLLM và mở ra ngoài qua ngrok
+colab/             như trên, cho Google Colab (một T4), chỉ để thử nghiệm
 finetune/          dữ liệu và notebook fine-tune Qwen3-4B
 tests/
 ```
@@ -152,6 +153,12 @@ Bấm nút chọn mô hình → dán địa chỉ API vào ô **Kết nối máy
 3. Run All, đợi khoảng 15 phút, rồi dán địa chỉ và key ở cell cuối vào UniAdmission.
 
 Tài khoản ngrok miễn phí có một tên miền cố định, nên những lần sau chỉ cần chạy lại notebook. Lý do của từng cấu hình vLLM ghi trong notebook. Muốn dùng bản fine-tune thì thêm dataset [LoRA adapter](https://www.kaggle.com/datasets/photienanh/loraweight) và đặt `USE_LORA = True`; bản này chưa được huấn luyện gọi tool.
+
+### Chạy Qwen3-4B trên Google Colab
+
+Mở `colab/colab_deploy.ipynb` trên Colab, chọn **T4 GPU**, thêm `NGROK_KEY` và `MODEL_API_KEY` vào Secrets rồi Run all. Colab chỉ có một T4 nên bản này không dùng model nháp và không hỗ trợ LoRA.
+
+> ⚠️ [Quy định của Colab](https://research.google.com/colaboratory/faq.html) hạn chế dùng máy của họ làm dịch vụ web, tài khoản miễn phí có thể bị ngắt bất cứ lúc nào. Chỉ dùng để thử nghiệm ngắn. Không chạy cùng lúc với bản Kaggle nếu dùng chung tài khoản ngrok miễn phí.
 
 ## 🔧 Cập nhật dữ liệu
 
