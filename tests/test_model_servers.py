@@ -7,7 +7,8 @@ import httpx
 import pytest
 
 from tests.test_chat import MODEL, ask, payload
-from uniadmission.agents import base, orchestrator
+from uniadmission.agents import base, orchestrator, web_researcher
+from uniadmission.agents.history import CUT
 from uniadmission.core.config import settings
 from uniadmission.database.repositories import chats
 from uniadmission.services import model_servers
@@ -23,6 +24,7 @@ class FakeServer:
         self.models = [{"id": QWEN, "object": "model", "owned_by": "vllm", "max_model_len": 16_384}]
         self.key, self.online, self.turns, self.error = "", True, [], None
         self.pings, self.requests = 0, []
+        self.usage = None  # Số token của prompt mà máy chủ báo về
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         if not self.online:
@@ -38,12 +40,17 @@ class FakeServer:
         if self.error:
             return self.error
         turn = self.turns.pop(0)
+        while self.requests[-1]["tool_choice"] == "none" and not isinstance(turn, str):
+            turn = self.turns.pop(0)
         deltas = [{"content": c} for c in turn] if isinstance(turn, str) else [
             {"tool_calls": [{"index": i, "id": f"c{i}", "type": "function",
                              "function": {"name": name, "arguments": json.dumps(args)}}]}
             for i, (name, args) in enumerate(turn)]
         lines = [json.dumps({"id": "x", "object": "chat.completion.chunk", "created": 0, "model": QWEN,
                              "choices": [{"index": 0, "delta": d, "finish_reason": None}]}) for d in deltas]
+        if self.usage:
+            lines.append(json.dumps({"id": "x", "object": "chat.completion.chunk", "created": 0, "model": QWEN, "choices": [],
+                                     "usage": {"prompt_tokens": self.usage, "completion_tokens": 50, "total_tokens": self.usage + 50}}))
         body = "".join(f"data: {line}\n\n" for line in [*lines, "[DONE]"])
         return httpx.Response(200, content=body.encode(), headers={"content-type": "text/event-stream"})
 
@@ -222,7 +229,8 @@ async def test_same_agent_runs_on_the_server(make_client, server, knowledge):
     first, second = server.requests
     assert first["model"] == QWEN and first["stream"] is True and first["tool_choice"] == "auto"
     assert "lookup_universities" in [t["function"]["name"] for t in first["tools"]]
-    assert first["max_tokens"] == 2048 and first["chat_template_kwargs"] == {"enable_thinking": False}
+    assert first["max_tokens"] == 4096 and first["stream_options"] == {"include_usage": True}
+    assert first["chat_template_kwargs"] == {"enable_thinking": False}
     assert "Hỏi lại người dùng:" in first["messages"][0]["content"]
     assert [m["role"] for m in second["messages"]] == ["system", "user", "assistant", "tool"]
     assert "Trí tuệ nhân tạo 26.26" in second["messages"][-1]["content"]
@@ -269,12 +277,41 @@ async def test_conversation_fits_the_context(make_client, server, knowledge, mon
 
     last = server.requests[-1]
     size = sum(len(m["content"] or "") for m in last["messages"]) + len(json.dumps(last["tools"], ensure_ascii=False))
-    assert size <= (8192 - last["max_tokens"]) * base.CHARS_PER_TOKEN and last["max_tokens"] == 1024
-    assert last["messages"][-1]["content"].endswith(base.CUT)
-    assert "câu 3" in [m["content"] for m in last["messages"]] and "câu 0" not in [m["content"] for m in last["messages"]]
+    assert size <= (8192 - last["max_tokens"]) * base.CHARS_PER_TOKEN and last["max_tokens"] >= 1024
+    assert [m["content"].endswith(CUT) for m in last["messages"] if m["role"] == "tool"][:2] == [True, True]
+    assert last["tool_choice"] == "none"  # 8K token hết chỗ trước khi hết lượt
+    assert any("câu 3" in m["content"] for m in last["messages"]) and "câu 0" not in [m["content"] for m in last["messages"]]
     # Phần đã gửi không đổi giữa các lượt, nếu không máy chủ phải đọc lại từ đầu
     before = server.requests[-2]["messages"]
     assert last["messages"][:len(before)] == before
+
+
+async def test_real_token_count_decides_the_room(make_client, server, knowledge, monkeypatch):
+    async def long_result(self, ctx):
+        return "9" * 60_000
+
+    monkeypatch.setattr(orchestrator.UNIVERSITY_TOOLS[0], "run", long_result)
+    client = await make_client("alice")
+    model_id = (await connect(client))["models"][0]["id"]
+    sizes = {}
+    for server.usage in (3_000, 9_000, 14_500):
+        server.turns = [[("lookup_universities", {"schools": ["UET"], "sections": ["diem_chuan"]})], "xong"]
+        await ask(client, model_id=model_id)
+        request = server.requests[-1]
+        sizes[server.usage] = len(request["messages"][-1]["content"])
+        used = server.usage + 50 + sizes[server.usage] / base.CHARS_PER_TOKEN
+        assert used + request["max_tokens"] <= 16_384 or request["max_tokens"] == base.MIN_ANSWER
+    assert sizes[3_000] > sizes[9_000] > sizes[14_500]
+    assert request["tool_choice"] == "none"  # Hết chỗ thì trả lời luôn, không tra thêm
+
+
+async def test_web_search_is_lighter_on_the_server(make_client, server, fake_web):
+    client = await make_client("alice")
+    model_id = (await connect(client))["models"][0]["id"]
+    server.turns = [[("research_web", {"task": "a"}), ("research_web", {"task": "b"})],
+                    *[[("search_web", {"query": "x"})]] * web_researcher.SERVER_STEPS, "báo cáo", "xong"]
+    _, answer = await ask(client, model_id=model_id)
+    assert answer == "xong" and "hết số nhiệm vụ" in server.requests[-1]["messages"][-1]["content"]
 
 
 async def test_api_models_are_not_cut(make_client, llm, knowledge, monkeypatch):

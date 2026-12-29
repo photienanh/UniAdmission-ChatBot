@@ -52,9 +52,11 @@ async def test_history_is_limited(make_client, llm):
     data, _ = await ask(client, text="câu 0")
     for i in range(1, 9):
         await ask(client, text=f"câu {i}", session_id=data["session_id"])
-    # system + 12 tin gần nhất + câu hỏi
-    assert len(llm.received[-1]) == 14
-    assert llm.received[-1][1].content == "câu 2"
+    # 8 câu cũ còn vừa, tới câu thứ 9 thì bỏ một nửa
+    assert len(llm.received[-1]) == 1 + 16 + 1
+    await ask(client, text="câu 9", session_id=data["session_id"])
+    assert len(llm.received[-1]) == 1 + 8 + 1
+    assert llm.received[-1][1].content.endswith("câu 5") and "“câu 0”; “câu 1”" in llm.received[-1][1].content
 
 
 async def test_cannot_use_session_of_other_user(make_client, llm):

@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from uniadmission.core.types import ModelInfo, Source, Step
+from uniadmission.core.types import Ending, ModelInfo, Source, Step
 
 
 class LoginRequest(BaseModel):
@@ -49,6 +49,7 @@ class MessageOut(BaseModel):
     model_id: str
     sources: list[Source]
     steps: list[Step]
+    ended: Ending
     created_at: datetime
 
 

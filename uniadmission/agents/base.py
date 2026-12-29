@@ -7,22 +7,25 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolCall, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, SystemMessage, ToolCall, ToolMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import ValidationError
 
 from uniadmission.agents import prompts
+from uniadmission.agents.history import cut
 from uniadmission.core.types import GenerationParams
 from uniadmission.llm import providers
-from uniadmission.tools.base import RunContext, Tool, ToolError
+from uniadmission.tools.base import MAX_RESULT_CHARS, RunContext, Tool, ToolError
 
 logger = logging.getLogger(__name__)
 
 MAX_CALLS_PER_STEP = 8
-MAX_RESULT_CHARS = 40_000
 # Tiếng Việt và bảng số liệu tốn khoảng 1,9-2,4 ký tự mỗi token (đo bằng tokenizer của Qwen3)
 CHARS_PER_TOKEN = 1.8
-CUT = "\n[Đã cắt bớt vì quá dài]"
+MARGIN = 256  # Token cho khung tin nhắn mà máy chủ tự thêm
+ANSWER_SHARE = 8  # Luôn chừa ít nhất 1/8 context cho câu trả lời
+MIN_ANSWER = 256
+MIN_RESULT = 400
 
 
 @dataclass(frozen=True)
@@ -36,19 +39,21 @@ class Agent:
     async def run(
         self, messages: list[BaseMessage], ctx: RunContext, on_text: Callable[[str], None] | None = None,
     ) -> str:
-        """Trả về câu trả lời cuối. `on_text` nhận chữ ngay khi LLM viết ra."""
-        params, room = self.params, None
-        if ctx.provider and ctx.provider.context:
-            params = params.model_copy(update={"max_tokens": min(params.max_tokens, ctx.provider.context // 8)})
-            room = self._room(ctx.provider.context - params.max_tokens)
-            messages = _recent(messages, room // 4)
-            room -= sum(len(m.text) for m in messages)
+        """Trả về câu trả lời cuối; `ctx.truncated` cho biết nó có bị cụt không. `on_text` nhận chữ ngay khi LLM viết ra."""
+        context = ctx.provider.context if ctx.provider else None
         conversation = [SystemMessage(self.prompt), *messages]
+        # Số token còn lại cho các lượt sau và câu trả lời: ban đầu ước lượng, sau mỗi lượt lấy số thật máy chủ báo về
+        left = context and self._free(context) - _tokens(messages)
         for step in range(self.max_steps + 1):
-            must_answer = step == self.max_steps or time.monotonic() > ctx.deadline
+            # Chỗ còn lại không đủ cho một kết quả tool có ích thì tra thêm cũng vô nghĩa
+            full = context and left < context // ANSWER_SHARE + MIN_RESULT
+            must_answer = step == self.max_steps or time.monotonic() > ctx.deadline or full
             if must_answer:
                 conversation.append(HumanMessage(prompts.OUT_OF_STEPS))
 
+            params = self.params
+            if context:
+                params = params.model_copy(update={"max_tokens": max(MIN_ANSWER, min(params.max_tokens, left))})
             reply = None
             async for provider, chunk in providers.stream(
                 conversation, params, self.tools, "none" if must_answer else "auto", ctx.provider,
@@ -60,6 +65,7 @@ class Agent:
 
             text = str(reply.text)
             calls = [*reply.tool_calls, *reply.invalid_tool_calls]
+            ctx.truncated = _hit_limit(reply)
             if must_answer or not calls:
                 return text
             if on_text and text:
@@ -70,29 +76,40 @@ class Agent:
                               id=c["id"]) for c in calls[:MAX_CALLS_PER_STEP]]
             # Tạo message mới thay vì dùng lại `reply`: provider khác không hiểu các trường riêng trong đó
             conversation.append(AIMessage(text, tool_calls=calls))
-            results = await asyncio.gather(*(self._call_tool(call, ctx) for call in calls))
-            if room is not None:
-                # Mỗi lượt dùng tối đa 60% chỗ còn lại. Chỉ cắt kết quả mới, không động tới phần đã gửi,
-                # để máy chủ dùng lại được bộ nhớ đệm của các lượt trước
-                share = max(0, int(room * 0.6)) // len(results)
-                for message in results:
-                    message.content = _cut(message.content, share)
-                room -= sum(len(m.content) for m in results)
+            limit = MAX_RESULT_CHARS
+            if context:
+                usage = reply.usage_metadata
+                if usage and usage["input_tokens"]:
+                    left = context - usage["input_tokens"] - usage["output_tokens"] - MARGIN
+                else:
+                    left -= _tokens([reply]) + len(json.dumps([c["args"] for c in calls], ensure_ascii=False))
+                # Mỗi lượt dùng tối đa 60% chỗ còn lại. Phần đã gửi thì không động tới, để máy chủ dùng lại
+                # được bộ nhớ đệm của các lượt trước
+                room = max(0, left - context // ANSWER_SHARE) * CHARS_PER_TOKEN
+                limit = min(limit, int(room * 0.6) // len(calls))
+            results = await asyncio.gather(*(self._call_tool(call, ctx, limit) for call in calls))
+            if context:
+                left -= _tokens(results)
             conversation += results
         raise AssertionError("Vòng lặp luôn kết thúc ở lượt cuối")
 
-    def _room(self, tokens: int) -> int:
-        """Số ký tự còn lại cho hội thoại và kết quả tool, sau khi trừ prompt và mô tả tool."""
+    def _free(self, context: int) -> int:
+        """Số token còn lại sau khi trừ prompt và mô tả tool."""
         schemas = sum(len(json.dumps(convert_to_openai_tool(t), ensure_ascii=False)) for t in self.tools)
-        return max(0, int(tokens * CHARS_PER_TOKEN) - len(self.prompt) - schemas)
+        return context - MARGIN - int((len(self.prompt) + schemas) / CHARS_PER_TOKEN)
 
-    async def _call_tool(self, call: ToolCall, ctx: RunContext) -> ToolMessage:
+    def room(self, context: int) -> int:
+        """Số ký tự dành được cho hội thoại và kết quả tool, đã chừa chỗ cho câu trả lời."""
+        return max(0, int((self._free(context) - context // ANSWER_SHARE) * CHARS_PER_TOKEN))
+
+    async def _call_tool(self, call: ToolCall, ctx: RunContext, limit: int) -> ToolMessage:
         """Chạy một tool. Lỗi được trả về cho LLM để nó đổi cách làm."""
         tool_class = next((t for t in self.tools if t.__name__ == call["name"]), None)
         try:
             if tool_class is None:
                 raise ToolError(f"Không có tool '{call['name']}'.")
             tool = tool_class(**call["args"])
+            tool._max_chars = limit
         except ToolError as exc:
             return ToolMessage(str(exc), tool_call_id=call["id"], status="error")
         except ValidationError as exc:
@@ -111,20 +128,14 @@ class Agent:
             result = "Công cụ gặp lỗi, hãy thử cách khác."
         finally:
             ctx.finish_step(shown, ok)
-        return ToolMessage(result[:MAX_RESULT_CHARS], tool_call_id=call["id"], status="success" if ok else "error")
+        return ToolMessage(cut(result, limit), tool_call_id=call["id"], status="success" if ok else "error")
 
 
-def _cut(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[:max(0, limit - len(CUT))] + CUT
+def _tokens(messages: list[BaseMessage]) -> int:
+    return sum(int(len(m.text) / CHARS_PER_TOKEN) + 10 for m in messages)
 
 
-def _recent(messages: list[BaseMessage], limit: int) -> list[BaseMessage]:
-    """Giữ câu hỏi cuối và những tin nhắn gần nhất trước đó, tổng cộng không quá `limit` ký tự."""
-    *past, question = messages
-    kept: list[BaseMessage] = []
-    for message in reversed(past):
-        limit -= len(message.text)
-        if limit < 0:
-            break
-        kept.append(message)
-    return [*reversed(kept), question]
+def _hit_limit(reply: AIMessageChunk) -> bool:
+    """LLM bị ngắt vì hết số token cho phép: Chat Completions báo `finish_reason`, Responses API báo `status`."""
+    details = reply.response_metadata
+    return details.get("finish_reason") == "length" or details.get("status") == "incomplete"

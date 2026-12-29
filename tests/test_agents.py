@@ -1,10 +1,12 @@
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from tests.test_chat import ask
 from uniadmission.agents import orchestrator, web_researcher
+from uniadmission.agents.history import recent, with_known_data
 from uniadmission.database.repositories import chats
 from uniadmission.llm import providers
 from uniadmission.services import chat
@@ -231,3 +233,87 @@ async def test_agent_can_ask_back_and_continue_from_the_reply(make_client, llm, 
     _, answer = await ask(client, text="UET", session_id=data["session_id"])
     assert answer == "27.1 điểm"
     assert [m.content for m in llm.received[1][1:]] == ["Điểm chuẩn bao nhiêu?", "Bạn hỏi trường nào?", "UET"]
+
+
+# --- Nhớ, dừng, bị cụt ---
+
+async def test_looked_up_data_is_remembered(make_client, llm, knowledge):
+    llm.turns = [[LOOKUP], "26.26 điểm", "có nhớ", "sang trường khác", "cảm ơn"]
+    client = await make_client("alice")
+    data, _ = await ask(client, text="Điểm chuẩn UET?")
+    await ask(client, text="Ngành nào thấp nhất?", session_id=data["session_id"])
+    last = llm.received[-1][-1].content
+    assert last.startswith("<du_lieu_da_tra>") and "Trí tuệ nhân tạo 26.26" in last and last.endswith("Ngành nào thấp nhất?")
+    # Lịch sử giữ nguyên như đã hiển thị, dữ liệu chỉ nằm ở tin nhắn cuối
+    assert [m.content for m in llm.received[-1][1:-1]] == ["Điểm chuẩn UET?", "26.26 điểm"]
+    await ask(client, text="Còn FTU?", session_id=data["session_id"])
+    assert llm.received[-1][-1].content == "Còn FTU?"
+    messages = (await client.get(f"/session/{data['session_id']}/messages")).json()["messages"]
+    assert [m["text"] for m in messages if m["role"] == "user"] == ["Điểm chuẩn UET?", "Ngành nào thấp nhất?", "Còn FTU?"]
+
+
+def test_old_messages_are_dropped_in_big_steps():
+    """Phần đầu hội thoại phải giữ nguyên qua nhiều câu hỏi để máy chủ dùng lại được bộ nhớ đệm."""
+    chats_, starts = [], []
+    for i in range(60):
+        kept = recent(chats_, 2_000)
+        assert sum(len(m.content) for m in kept) <= 2_600
+        if kept:
+            assert kept[0].type == "human" and kept[-1].content.startswith(f"đáp {i - 1} ")
+            starts.append(kept[0].content)
+        chats_ += [SimpleNamespace(role="user", text=f"hỏi {i}"), SimpleNamespace(role="bot", text=f"đáp {i} " + "x" * 200)]
+    assert len(set(starts)) < len(starts) / 3
+    assert "hỏi 5" in recent(chats_[:14], 700)[0].content  # Câu hỏi bị bỏ vẫn được nhắc lại
+
+
+async def test_stopped_answer_is_saved(make_client, llm, knowledge, monkeypatch):
+    from uniadmission.database.repositories import users
+    await make_client("alice")
+    user_id = (await users.get_user("alice")).id
+    release = asyncio.Event()
+
+    async def slow(self, messages):
+        from langchain_core.messages import AIMessageChunk
+        yield AIMessageChunk("Phần đầu")
+        await release.wait()
+
+    monkeypatch.setattr(type(llm.build(providers.PROVIDERS["openai"])), "astream", slow)
+    events = chat.answer(user_id, None, "hỏi", providers.PROVIDERS["openai"])
+    async for event in events:
+        session_id = event.get("session_id") or session_id
+        if event["type"] == "text":
+            break
+    await events.aclose()
+    await asyncio.wait(chat._running, timeout=2)
+    question, bot = await chats.list_messages(session_id)
+    assert (question.text, bot.text, bot.ended) == ("hỏi", "Phần đầu", "stopped")
+
+
+@pytest.mark.parametrize("metadata", [{"finish_reason": "length"}, {"status": "incomplete"}])
+async def test_truncated_answer_is_reported(make_client, llm, monkeypatch, metadata):
+    async def cut_off(self, messages):
+        from langchain_core.messages import AIMessageChunk
+        yield AIMessageChunk("dở dang")
+        yield AIMessageChunk("", response_metadata=metadata)
+
+    monkeypatch.setattr(type(llm.build(providers.PROVIDERS["openai"])), "astream", cut_off)
+    client = await make_client("alice")
+    data, answer = await ask(client)
+    assert answer == "dở dang" and data["ended"] == "length"
+    messages = (await client.get(f"/session/{data['session_id']}/messages")).json()["messages"]
+    assert [m["ended"] for m in messages] == ["", "length"]
+
+
+def test_only_complete_tables_are_remembered():
+    def source(title, text):
+        return {"url": "", "title": title, "description": "", "text": text}
+
+    table = "| Ngành | Điểm |\n|-|-|\n" + "\n".join(f"| Ngành {i} | {i} |" for i in range(40))
+    small = source("Bảng nhỏ", "| Ngành | Điểm |\n|-|-|\n| Luật | 27 |")
+    page = source("Trang web", "Học bổng cho tân sinh viên. " * 200)
+    text = with_known_data("hỏi", "học bổng", [small, page], [], 800)
+    assert "| Luật | 27 |" in text and "## Trang web" in text and "tra lại" not in text and len(text) < 900
+    # Thiếu một bảng thì bỏ cả nhóm, nếu không LLM tưởng trường còn lại là cao nhất
+    for partial in (source("Bảng dài", table * 2), source("Bảng thiếu", small["text"] + "\n(Đã lược bớt 3 dòng)")):
+        text = with_known_data("hỏi", "học bổng", [partial, small], [], 800)
+        assert "| Luật | 27 |" not in text and f"{partial['title']}; Bảng nhỏ" in text and text.endswith("hỏi")

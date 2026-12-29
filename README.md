@@ -138,6 +138,17 @@ Bấm nút chọn mô hình → dán địa chỉ API vào ô **Kết nối máy
 
 Địa chỉ nhận cả `https://host`, `https://host/v1` và đường dẫn đầy đủ tới một endpoint.
 
+### Giữ vừa context
+
+Model nhỏ chạy cùng agent với model API, chỉ khác là agent phải tính chỗ (`agents/base.py`, `agents/history.py`, `tools/excerpt.py`):
+
+- **Đếm token:** lượt đầu ước lượng, các lượt sau dùng số `usage` mà máy chủ báo về. Luôn chừa ít nhất 1/8 context cho câu trả lời; gần hết chỗ thì trả lời luôn thay vì tra tiếp.
+- **Kết quả tra cứu:** mỗi lượt dùng tối đa 60% chỗ còn lại, chia cho các tool và các trường. Mục quá dài thì giữ phần đầu và những dòng hợp với câu hỏi (kèm tên cột của bảng); agent gọi lại với `focus` để xem phần khác.
+- **Lịch sử:** tối đa 1/4 chỗ. Khi đầy thì bỏ một nửa cũ nhất cùng lúc để prefix cache còn dùng được, những điều người dùng đã nói được nhắc lại ngắn gọn.
+- **Dữ liệu đã tra:** nguồn của 2 câu trả lời gần nhất được gửi kèm câu hỏi, tối đa 1/5 chỗ, để câu hỏi nối tiếp không phải tra lại. Các bảng số liệu phải còn đủ mới được gửi; thiếu dòng hay thiếu trường thì agent tra lại, vì bảng thiếu làm model kết luận sai cao nhất, thấp nhất.
+- **So sánh nhiều trường:** số dòng của bảng điểm chuẩn, học phí được chia đều cho các trường được hỏi.
+- **Tìm web:** 1 nhiệm vụ, 3 lượt, 3 trang mỗi câu hỏi (model API: 3, 5, 5).
+
 | Phần mềm | Cách chạy |
 |---|---|
 | vLLM | `vllm serve MODEL --enable-auto-tool-choice --tool-call-parser hermes` (parser tuỳ model) |

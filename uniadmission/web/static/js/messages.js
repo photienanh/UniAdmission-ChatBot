@@ -3,6 +3,8 @@ import { renderSteps } from "/static/js/agent.js";
 import { escapeHtml, renderMarkdown } from "/static/js/sanitize.js";
 import { showSources } from "/static/js/sources.js";
 
+const ENDINGS = { length: 'Câu trả lời dài quá giới hạn nên bị ngắt ở đây.', stopped: 'Đã dừng trả lời.' };
+
 const container = document.getElementById('messages');
 const scroller = document.getElementById('chat-scroll');
 
@@ -15,7 +17,7 @@ export function clearMessages() {
 }
 
 // `pending`: tin nhắn của bot đang được viết, hiện dấu chờ cho tới khi có chữ
-export function addMessage({ role, text = '', sources = [], steps = [], pending = false }) {
+export function addMessage({ role, text = '', sources = [], steps = [], ended = '', pending = false }) {
     const element = document.createElement('article');
     element.className = `message ${role}`;
     element.classList.toggle('pending', pending);
@@ -29,9 +31,22 @@ export function addMessage({ role, text = '', sources = [], steps = [], pending 
     element.querySelector('.copy').addEventListener('click', event => copy(element, event.currentTarget));
     renderSteps(element.querySelector('.steps'), steps);
     addSources(element, sources);
+    markEnded(element, ended);
     container.append(element);
     scrollToEnd();
     return element;
+}
+
+// Câu trả lời dừng sớm: ghi lý do, và cho viết tiếp nếu là tin nhắn cuối
+export function markEnded(element, ended) {
+    if (!ENDINGS[ended]) return;
+    const note = document.createElement('div');
+    note.className = 'ended';
+    note.innerHTML = `<span>${ENDINGS[ended]}</span> <button class="continue">Viết tiếp</button>`;
+    note.querySelector('button').addEventListener('click', () => {
+        element.dispatchEvent(new CustomEvent('continue', { bubbles: true }));
+    });
+    element.querySelector('.message-text').after(note);
 }
 
 export function addSources(element, sources) {

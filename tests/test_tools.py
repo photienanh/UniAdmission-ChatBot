@@ -16,10 +16,11 @@ from uniadmission.rag.text import clean, newest_year, terms
 from uniadmission.tools import universities as tools
 from uniadmission.tools import web
 from uniadmission.tools.base import RunContext, ToolError
+from uniadmission.tools.excerpt import excerpt, excerpts
 from uniadmission.tools.provinces import current_province
 from uniadmission.tools.schools import find_schools, resolve_school
 from uniadmission.tools.universities import (
-    UNITS_PER_YEAR, find_majors, find_tuition, lookup_universities, search_universities)
+    UNITS_PER_YEAR, _fit, find_majors, find_tuition, lookup_universities, search_universities)
 
 SCHOOLS = [
     University(id=1, code="QHI", acronym="UET", name="Đại học Công nghệ - Đại học Quốc gia Hà Nội", aliases=["đại học công nghệ"]),
@@ -96,7 +97,7 @@ async def test_newest_version_of_a_section_comes_first(knowledge):
     ({"min_score": 26}, [28.1, 26.26]),  # 34.5 là thang khác
     ({"min_score": 31}, [34.5]),
     ({"subjects": "a01"}, [34.5, 26.26, 25, 15]),  # Ngành không ghi tổ hợp vẫn được giữ
-    ({"school": "UET"}, [26.26, 25]),
+    ({"schools": ["UET"]}, [26.26, 25]),
     ({"majors": ["tin"]}, [25]),
     ({"majors": ["oan"]}, []),  # Chỉ khớp từ đầu một từ
     ({"max_score": 28.1, "provinces": ["Thừa Thiên Huế"]}, [15]),
@@ -114,7 +115,7 @@ async def test_find_majors(knowledge, args, expected):
     ({"max_fee": 17}, ["Miễn học phí", "500.000 đ/tín chỉ"]),  # 34 tín chỉ mỗi năm
     ({"min_fee": 24}, ["2.200.000 - 2.500.000 đ/tháng", "40.000.000 đ/năm"]),  # Khoảng có phần từ 24 triệu trở lên
     ({"min_fee": 41}, []),  # Mức của năm 2099 chưa áp dụng
-    ({"school": "FTU"}, ["2.200.000 - 2.500.000 đ/tháng"]),  # Chỉ năm học mới nhất
+    ({"schools": ["FTU"]}, ["2.200.000 - 2.500.000 đ/tháng"]),  # Chỉ năm học mới nhất
     ({"majors": ["cong nghe thong tin"]}, ["40.000.000 đ/năm"]),  # Có mức riêng thì không lấy mức chung
     ({"majors": ["trí tuệ nhân tạo", "AI"]}, ["500.000 đ/tín chỉ"]),  # Không có mức riêng thì lấy mức chung
     ({"majors": ["kinh tế đối ngoại"], "max_fee": 20}, []),
@@ -187,13 +188,42 @@ async def test_name_shared_by_many_schools_is_rejected(monkeypatch):
     assert [s.name for s in await tools._resolve("Đại học Luật Huế")] == ["Đại học Luật Huế"]
 
 
-def test_long_sections_share_the_space(monkeypatch):
-    monkeypatch.setattr(tools, "MAX_LOOKUP_CHARS", 100)
-    short, long = ("a", "x" * 20, "u"), ("b", "dòng\n" * 100, "https://nguon")
-    first, second = tools._shorten([short, long])
-    assert first == short and second[1].startswith("dòng\n" * 15) and second[1].count("dòng") == 16
-    assert second[1].endswith("đã cắt bớt; xem đủ tại https://nguon)")
-    assert tools._shorten([short]) == [short] and tools._shorten([]) == []
+def test_long_sections_share_the_space():
+    short, long = ("x" * 20, "u"), ("dòng\n" * 300, "https://nguon")
+    first, second = excerpts([short, long], 500, "")
+    assert first == short[0] and second.startswith("dòng\n" * 50) and len(first + second) <= 500
+    assert second.endswith("đoạn ít liên quan; xem đủ tại https://nguon)")
+    assert excerpts([short], 500, "") == [short[0]] and excerpts([], 500, "") == []
+
+
+def test_excerpt_keeps_what_the_question_asks():
+    """Phần cần tìm ở cuối một mục rất dài vẫn phải còn, kèm tên cột của bảng chứa nó."""
+    rows = [f"| {i} | Ngành số {i} | {i} |" for i in range(300)]
+    text = "\n".join([
+        "Giới thiệu chung", "| Mã | Tên | Chỉ tiêu |", "|-|-|-|", *rows, "| 999 | Trí tuệ nhân tạo | 320 |", "",
+        "| Khác | Bảng |", "|-|-|", *("| a | b |" for _ in range(100)),
+        "Câu đầu. " * 200 + "Hồ sơ nộp trước 30/6. " + "Câu cuối. " * 200])
+    for query, wanted in [("chỉ tiêu ngành tri tue nhan tao", "| 999 | Trí tuệ nhân tạo | 320 |"),
+                          ("hạn nộp hồ sơ", "Hồ sơ nộp trước 30/6.")]:
+        short = excerpt(text, 1000, query)
+        assert wanted in short and len(short) <= 1000 and short.startswith("Giới thiệu chung")
+        assert "| Mã | Tên | Chỉ tiêu |\n|-|-|-|" in short
+    assert excerpt(text, len(text), "x") == text
+
+
+async def test_results_fit_the_room_given_by_the_agent(knowledge):
+    calls = [lookup_universities(schools=["UET", "FTU"], sections=["diem_chuan", "hoc_phi"]),
+             find_majors(min_score=1), find_tuition(max_fee=1000),
+             search_universities(queries=["học phí"], section="hoc_phi")]
+    for call in calls:
+        full = await call.run(context())
+        call._max_chars = 1400
+        assert len(await call.run(context())) <= 1400
+        call._max_chars = 40_000
+        assert await call.run(context()) == full
+    call = find_majors(min_score=1)
+    call._max_chars = tools.TABLE_ROOM + 200
+    assert "dòng khác có điểm thấp hơn" in await call.run(context())
 
 
 @pytest.mark.parametrize("name, expected", [
@@ -425,3 +455,18 @@ def test_law_titles_are_not_indexed():
     text = ("Theo Nghị định 238/2025/NĐ-CP quy định về chính sách học phí, miễn, giảm, hỗ trợ học phí và giá dịch vụ trong "
             "lĩnh vực giáo dục, đào tạo. Trường miễn học phí cho sinh viên sư phạm.")
     assert LAW_TITLE.sub("", text) == "Theo Nghị định 238/2025/NĐ-CP . Trường miễn học phí cho sinh viên sư phạm."
+
+
+async def test_compared_schools_are_never_silently_missing(knowledge):
+    text = await find_majors(schools=["UET", "FTU", "Trường Ma"], majors=["công nghệ thông tin"]).run(context())
+    assert "| 25 |" in text and "Không có dòng nào khớp của: Đại học Ngoại thương." in text
+    assert "không có trường 'Trường Ma'" in text
+    text = await find_tuition(schools=["UET", "FTU"]).run(context())
+    assert "UET" in text and "FTU" in text and "Không có dòng nào khớp" not in text
+
+
+def test_rows_are_shared_between_compared_schools():
+    rows = [("A", f"a{i}") for i in range(5)] + [("B", "b0"), ("C", "c0"), ("C", "c1")]
+    assert _fit(rows, 4, 1000, share=True) == ["a0", "a1", "b0", "c0"]
+    assert _fit(rows, 50, 9, share=True) == ["a0", "b0", "c0"]  # Mỗi dòng tốn thêm một ký tự xuống dòng
+    assert _fit(rows, 4, 1000, share=False) == ["a0", "a1", "a2", "a3"]

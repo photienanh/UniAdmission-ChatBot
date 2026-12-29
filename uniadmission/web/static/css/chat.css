@@ -491,6 +491,22 @@
     background: #d1d5db;
 }
 
+/* --- Câu trả lời dừng sớm --- */
+.ended {
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.ended button {
+    color: inherit;
+    text-decoration: underline;
+}
+
+.message:not(:last-child) .ended button {
+    display: none;
+}
+
 /* --- Chọn mô hình --- */
 .model-menu {
     position: absolute;

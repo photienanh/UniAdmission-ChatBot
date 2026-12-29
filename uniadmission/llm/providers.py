@@ -60,6 +60,10 @@ class ServerProvider(LLMProvider):
     def api_key(self) -> str:
         return self.key or "none"  # Thư viện OpenAI bắt buộc phải có key
 
+    def build(self, params: GenerationParams | None = None, **kwargs) -> ChatOpenAI:
+        # Số token thật của mỗi lượt cho agent biết context còn bao nhiêu chỗ
+        return super().build(params, **{"stream_usage": True, **kwargs})
+
 
 # Thứ tự khai báo cũng là thứ tự dự phòng
 PROVIDERS: dict[str, LLMProvider] = {

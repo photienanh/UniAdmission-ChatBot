@@ -5,11 +5,12 @@ export async function request(url, { method = 'GET', body } = {}) {
 }
 
 // Như request nhưng trả về Response, dùng khi câu trả lời được stream
-export async function send(url, { method = 'GET', body } = {}) {
+export async function send(url, { method = 'GET', body, signal } = {}) {
     const response = await fetch(url, {
         method,
         headers: body ? { 'Content-Type': 'application/json' } : {},
         body: body && JSON.stringify(body),
+        signal,
     });
     if (response.ok) return response;
 

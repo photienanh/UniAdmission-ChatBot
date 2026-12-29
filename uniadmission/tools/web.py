@@ -14,13 +14,15 @@ from uniadmission.core.config import settings
 from uniadmission.database.repositories import universities as repo
 from uniadmission.llm import embeddings
 from uniadmission.tools.base import RunContext, Tool, ToolError
+from uniadmission.tools.excerpt import excerpt, rows_that_fit
 from uniadmission.tools.schools import find_schools
 
 logger = logging.getLogger(__name__)
 
 BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
 OFFICIAL_SUFFIXES = (".edu.vn", ".gov.vn")
-MAX_PAGE_CHARS = 12_000
+MAX_PAGE_CHARS = 12_000  # Phần đưa cho agent
+MAX_FETCHED_CHARS = 100_000
 MAX_RESULTS = 8
 BRAVE_INTERVAL = 1.05
 _HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"}
@@ -53,7 +55,8 @@ class search_web(Tool):
         if not results:
             return "Không có kết quả, hãy thử từ khoá khác."
         ctx.web_results.update({r["url"]: r for r in results})
-        return "\n\n".join(f"{r['title']}\n{r['url']}\n{r.get('description') or ''}" for r in results)
+        return "\n\n".join(rows_that_fit(
+            [f"{r['title']}\n{r['url']}\n{r.get('description') or ''}" for r in results], self._max_chars, "\n\n"))
 
 
 class read_page(Tool):
@@ -81,6 +84,7 @@ class read_page(Tool):
         if not text:
             ctx.pages_left += 1
             raise ToolError("Không đọc được trang này, hãy chọn trang khác.")
+        text = excerpt(text, min(MAX_PAGE_CHARS, self._max_chars), ctx.question)
         ctx.add_sources([{
             "url": self.url, "title": result["title"], "description": result.get("description") or "", "text": text}])
         return text
@@ -148,4 +152,4 @@ async def _fetch_text(url: str) -> str:
         return ""
     text = await asyncio.to_thread(
         trafilatura.extract, response.content, url=url, include_tables=True, favor_recall=True)
-    return (text or "")[:MAX_PAGE_CHARS]
+    return (text or "")[:MAX_FETCHED_CHARS]

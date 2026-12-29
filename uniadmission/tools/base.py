@@ -4,10 +4,13 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 from uniadmission.core.types import Source, Step
 from uniadmission.llm.providers import LLMProvider
+
+
+MAX_RESULT_CHARS = 40_000
 
 
 class ToolError(Exception):
@@ -19,6 +22,8 @@ class RunContext:
     """Trạng thái của một lần chạy, dùng chung cho mọi agent và tool tham gia trả lời một câu hỏi."""
 
     provider: LLMProvider | None = None  # Provider được gọi trước, đổi khi phải dùng dự phòng
+    question: str = ""  # Điều đang cần tìm, để chọn phần nên giữ khi kết quả quá dài
+    truncated: bool = False  # Câu trả lời bị dừng vì chạm giới hạn độ dài
     emit: Callable[[dict[str, Any]], None] = lambda event: None  # Báo tiến độ cho giao diện
     sources: list[Source] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
@@ -44,6 +49,9 @@ class RunContext:
 
 class Tool(BaseModel):
     """Một tool: tên class là tên tool, docstring là mô tả, các field là tham số mà model phải điền."""
+
+    # Số ký tự tối đa của kết quả; agent đặt lại theo chỗ còn trong context trước khi chạy
+    _max_chars: int = PrivateAttr(MAX_RESULT_CHARS)
 
     @property
     def label(self) -> str:

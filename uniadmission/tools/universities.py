@@ -1,7 +1,8 @@
 """Các tool tra cứu kho dữ liệu về các trường trong PostgreSQL."""
 
+from collections import Counter
 from datetime import date
-from typing import Literal
+from typing import Literal, Sized
 
 from pydantic import Field
 
@@ -10,6 +11,7 @@ from uniadmission.database.models import TuitionFee, University
 from uniadmission.database.repositories import universities as repo
 from uniadmission.rag.search import search
 from uniadmission.tools.base import RunContext, Tool, ToolError
+from uniadmission.tools.excerpt import SHORTENED, excerpts, rows_that_fit
 from uniadmission.tools.provinces import current_province
 from uniadmission.tools.schools import resolve_school
 
@@ -51,8 +53,12 @@ MAX_RESULTS = 25
 MAX_SCHOOLS = 15
 MAX_SAME_NAME = 3  # Một tên khớp nhiều trường hơn thì agent phải nói rõ trường nào
 MAX_SCHOOLS_WITH_HISTORY = 2  # Nhiều trường hơn thì chỉ đưa số liệu mới nhất cho đỡ dài
-MAX_LOOKUP_CHARS = 36_000  # Chia đều cho các mục, để mục dài không đẩy mất trường đứng sau
+MAX_LOOKUP_CHARS = 36_000
+FOCUS_HINT = (
+    "Có mục bị lược bớt. Nếu thiếu phần cần dùng, gọi lại với focus là từ khoá của phần đó. "
+    "Đừng suy ra cao nhất, thấp nhất hay danh sách đầy đủ từ mục bị lược; điểm chuẩn thì dùng find_majors, đã xếp từ cao xuống.")
 MAX_SCORE_ROWS = 50
+TABLE_ROOM = 1_000  # Tên cột và lời giải thích đi kèm bảng
 MAX_30_SCALE = 30
 
 # Quy học phí ra mỗi năm. 34 tín chỉ là mức trung bình của các trường ghi cả giá tín chỉ lẫn học phí cả năm
@@ -87,6 +93,47 @@ async def _resolve(name: str) -> list[University]:
     return found
 
 
+async def _resolve_all(names: list[str]) -> tuple[dict[int, University], list[str]]:
+    """Các trường tìm được theo id, và lời giải thích cho những tên không tìm được."""
+    schools, notes = {}, []
+    for name in names:
+        try:
+            schools.update({s.id: s for s in await _resolve(name)})
+        except ToolError as exc:
+            notes.append(str(exc))
+    if names and not schools:
+        raise ToolError("\n".join(notes))
+    return schools, notes
+
+
+def _without_rows(schools: dict[int, University], rows: list) -> list[str]:
+    """Nói rõ trường nào không có dòng nào trong bảng, để agent không bỏ sót trường được hỏi."""
+    missing = schools.keys() - {school.id for school, _ in rows}
+    return [f"Không có dòng nào khớp của: {'; '.join(schools[i].name for i in sorted(missing))}."] if missing else []
+
+
+def _fit(rows: list[tuple[str, str]], max_rows: int, limit: int, share: bool) -> list[str]:
+    """Các dòng đầu trong những cặp (tên trường, dòng) mà vừa `max_rows` và `limit` ký tự, giữ thứ tự gốc.
+
+    `share`: lần lượt mỗi trường một dòng, để trường điểm cao hay học phí rẻ không chiếm hết chỗ của trường khác.
+    """
+    order = list(range(len(rows)))
+    if share:
+        seen: Counter[str] = Counter()
+        turns = []
+        for name, _ in rows:
+            turns.append(seen[name])
+            seen[name] += 1
+        order.sort(key=turns.__getitem__)
+    order = order[:max_rows]
+    count = len(rows_that_fit([rows[i][1] for i in order], limit))
+    return [rows[i][1] for i in sorted(order[:count])]
+
+
+def _hidden(rows: Sized, shown: list[str]) -> str:
+    return f"\n\n{SHORTENED}{len(rows) - len(shown)} dòng)" if len(rows) > len(shown) else ""
+
+
 def _provinces(names: list[str]) -> list[str]:
     found = {name: current_province(name) for name in names}
     if unknown := [name for name, province in found.items() if province is None]:
@@ -98,19 +145,8 @@ def _place(school: University) -> str:
     return ", ".join(school.provinces) or "-"
 
 
-def _shorten(items: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
-    """Cắt bớt các mục dài nhất để tổng không quá MAX_LOOKUP_CHARS; phần mục ngắn không dùng hết thì chia lại."""
-    left, limit = MAX_LOOKUP_CHARS, MAX_LOOKUP_CHARS
-    for number, length in enumerate(sorted(len(content) for _, content, _ in items)):
-        limit = left // (len(items) - number)
-        if length > limit:
-            break
-        left -= length
-    return [(title, content if len(content) <= limit else
-             f"{content[:limit].rsplit(chr(10), 1)[0]}\n(Còn nữa, đã cắt bớt; xem đủ tại {url})", url)
-            for title, content, url in items]
-
-
+SCHOOLS = Field([], max_length=MAX_SCHOOLS, description=(
+    "Tên hoặc tên viết tắt của mọi trường cần xem, so sánh. Bỏ trống để xét mọi trường"))
 PROVINCES = Field([], max_length=34, description=(
     "Chỉ xét trường ở các tỉnh, thành phố này, tên cũ hay mới đều được. Người dùng nêu nơi học thì phải điền; "
     "vùng miền thì liệt kê các tỉnh. Bỏ trống để xét cả nước"))
@@ -122,21 +158,15 @@ class lookup_universities(Tool):
     schools: list[str] = Field(
         min_length=1, max_length=MAX_SCHOOLS, description="Tên hoặc tên viết tắt của từng trường, ví dụ UET")
     sections: list[Section] = Field(min_length=1, description=SECTION_HELP)
+    focus: list[str] = Field([], max_length=8, description=(
+        "Từ khoá của phần cần xem khi mục quá dài, ví dụ tên ngành, 'chỉ tiêu', 'hồ sơ'. Bỏ trống để xem chung"))
 
     @property
     def label(self) -> str:
         return f"Xem {', '.join(SECTION_TITLES[s].lower() for s in self.sections)} của {', '.join(self.schools)}"
 
     async def run(self, ctx: RunContext) -> str:
-        schools, notes = {}, []
-        for name in self.schools:
-            try:
-                schools.update({s.id: s for s in await _resolve(name)})
-            except ToolError as exc:
-                notes.append(str(exc))
-        if not schools:
-            raise ToolError("\n".join(notes))
-
+        schools, notes = await _resolve_all(self.schools)
         found, missing = [], []
         for school in schools.values():
             for section in dict.fromkeys(self.sections):
@@ -148,9 +178,14 @@ class lookup_universities(Tool):
                 found += [(f"{title} ({_age(v.year, v.collected)})", v.content, v.url) for v in versions]
                 if not versions:
                     missing.append(title)
-        found = [_source(*item) for item in _shorten(found)]
-        ctx.add_sources(found)
         notes += [f"Kho dữ liệu không có: {title}." for title in missing]
+        room = min(self._max_chars, MAX_LOOKUP_CHARS) - len(FOCUS_HINT) - sum(len(n) + 2 for n in notes)
+        texts = excerpts([(content, url) for _, content, url in found], room - sum(len(f[0]) + 11 for f in found),
+                         " ".join(self.focus) or ctx.question)
+        if any(text != content for text, (_, content, _) in zip(texts, found)):
+            notes.append(FOCUS_HINT)
+        found = [_source(title, text, url) for text, (title, _, url) in zip(texts, found)]
+        ctx.add_sources(found)
         return "\n\n".join(filter(None, [_as_text(found), *notes]))
 
 
@@ -162,9 +197,10 @@ class find_majors(Tool):
 
     majors: list[str] = Field([], max_length=8, description=(
         "Các cụm từ có trong tên ngành, khớp một trong số đó là được. Nên kèm tên gọi khác, "
-        "ví dụ ngành AI: ['trí tuệ nhân tạo', 'AI']; học bác sĩ: ['y khoa', 'y học cổ truyền', 'răng hàm mặt']"))
+        "ví dụ ngành AI: ['trí tuệ nhân tạo', 'AI']; học bác sĩ: ['y khoa', 'y học cổ truyền', 'răng hàm mặt']. "
+        "Người dùng không nêu ngành (hỏi ngành cao nhất, mọi ngành của trường...) thì bỏ trống, đừng tự chọn ngành"))
     subjects: str = Field("", description="Mã một tổ hợp môn, ví dụ A00")
-    school: str = Field("", description="Tên một trường, bỏ trống để xét mọi trường")
+    schools: list[str] = SCHOOLS
     provinces: list[str] = PROVINCES
     method: Literal["thpt", "hoc_ba", "hsa", "tsa", "vact", "spt", "vsat", "hsca", "qda", "ccqt", "ket_hop"] = Field("thpt", description=(
         "Phương thức xét tuyển: thpt (thang 30, một số ngành thang 40), hoc_ba, hsa (ĐGNL ĐHQGHN, thang 150), "
@@ -184,8 +220,8 @@ class find_majors(Tool):
             parts.append(f"ngành {', '.join(self.majors)}")
         if self.subjects:
             parts.append(f"tổ hợp {self.subjects}")
-        if self.school:
-            parts.append(f"của {self.school}")
+        if self.schools:
+            parts.append(f"của {', '.join(self.schools)}")
         if self.provinces:
             parts.append(f"ở {', '.join(self.provinces)}")
         if self.min_score is not None:
@@ -196,27 +232,31 @@ class find_majors(Tool):
 
     async def run(self, ctx: RunContext) -> str:
         bounds = [b for b in (self.min_score, self.max_score) if b is not None]
-        if not (self.majors or self.subjects or self.school or bounds):
+        if not (self.majors or self.subjects or self.schools or bounds):
             raise ToolError("Cần ít nhất tên ngành, tổ hợp môn, tên trường hoặc khoảng điểm.")
         max_score = self.max_score
         if self.method == "thpt" and max_score is None and bounds and self.min_score <= MAX_30_SCALE:
             max_score = MAX_30_SCALE  # Trên 30 là ngành tính theo thang 40, không so sánh được
-        schools = [s.id for s in await _resolve(self.school)] if self.school else None
+        schools, notes = await _resolve_all(self.schools)
         rows = await repo.find_scores(
-            self.year, METHODS[self.method], self.majors, self.subjects, schools, self.min_score, max_score,
+            self.year, METHODS[self.method], self.majors, self.subjects, [*schools] or None, self.min_score, max_score,
             _provinces(self.provinces))
         if not rows:
             return (f"Không có ngành nào khớp trong điểm chuẩn {self.year or 'mới nhất'}. Có thể thử tên gọi khác, "
                     "phương thức khác, năm khác, hoặc search_universities với mục nganh_dao_tao.")
+        compared = len(schools) > 1
+        lines = _fit([
+            (school.name, f"| {school.name} | {school.acronym or '-'} | {_place(school)} | {r.major} | {r.subjects} | {r.year} | {r.score:g} | {r.note} |")
+            for school, r in rows], MAX_SCORE_ROWS, self._max_chars - TABLE_ROOM, compared)
         table = "\n".join([
-            "| Trường | Viết tắt | Tỉnh thành | Ngành | Tổ hợp môn | Năm | Điểm chuẩn | Ghi chú |", "|-|-|-|-|-|-|-|-|",
-            *(f"| {school.name} | {school.acronym or '-'} | {_place(school)} | {r.major} | {r.subjects} | {r.year} | {r.score:g} | {r.note} |"
-              for school, r in rows[:MAX_SCORE_ROWS])])
+            "| Trường | Viết tắt | Tỉnh thành | Ngành | Tổ hợp môn | Năm | Điểm chuẩn | Ghi chú |", "|-|-|-|-|-|-|-|-|", *lines])
         has_latest = rows[0][1].year == LATEST_SCORE_YEAR
-        ctx.add_sources([_source(self.label, table, SCORES_URL if has_latest else DATA_URL)])
-        more = f"\n\nCòn {len(rows) - MAX_SCORE_ROWS} dòng khác, hãy lọc hẹp hơn nếu cần." \
-            if len(rows) > MAX_SCORE_ROWS else ""
-        return f"{METHODS[self.method]}:\n\n{table}{more}"
+        ctx.add_sources([_source(self.label, table + _hidden(rows, lines), SCORES_URL if has_latest else DATA_URL)])
+        hint = "của các trường này, lọc theo majors hoặc xem từng trường" if compared else \
+            "có điểm thấp hơn, đặt max_score hoặc lọc hẹp hơn"
+        more = f"\n\nCòn {len(rows) - len(lines)} dòng khác {hint} để xem tiếp." if len(rows) > len(lines) else ""
+        notes += _without_rows(schools, rows)
+        return "\n\n".join([f"{METHODS[self.method]}:", f"{table}{more}", *notes])
 
 
 class find_tuition(Tool):
@@ -227,7 +267,7 @@ class find_tuition(Tool):
 
     majors: list[str] = Field([], max_length=8, description=(
         "Các cụm từ có trong tên ngành, khớp một trong số đó là được, nên kèm tên gọi khác. Bỏ trống để xét mọi ngành"))
-    school: str = Field("", description="Tên một trường, bỏ trống để xét mọi trường")
+    schools: list[str] = SCHOOLS
     provinces: list[str] = PROVINCES
     min_fee: float | None = Field(None, ge=0, le=1000, description="Triệu đồng mỗi NĂM; 5 triệu mỗi tháng là 50")
     max_fee: float | None = Field(None, ge=0, le=1000, description=(
@@ -238,8 +278,8 @@ class find_tuition(Tool):
         parts = ["Lọc học phí"]
         if self.majors:
             parts.append(f"ngành {', '.join(self.majors)}")
-        if self.school:
-            parts.append(f"của {self.school}")
+        if self.schools:
+            parts.append(f"của {', '.join(self.schools)}")
         if self.provinces:
             parts.append(f"ở {', '.join(self.provinces)}")
         if self.max_fee == 0:
@@ -253,12 +293,12 @@ class find_tuition(Tool):
         return " ".join(parts)
 
     async def run(self, ctx: RunContext) -> str:
-        if not (self.majors or self.school) and self.min_fee is None and self.max_fee is None:
+        if not (self.majors or self.schools) and self.min_fee is None and self.max_fee is None:
             raise ToolError("Cần ít nhất tên ngành, tên trường hoặc khoảng học phí.")
-        schools = [s.id for s in await _resolve(self.school)] if self.school else None
+        schools, notes = await _resolve_all(self.schools)
         today = date.today()
         rows = await repo.find_tuition(
-            today.year if today.month >= 8 else today.year - 1, self.majors, schools,
+            today.year if today.month >= 8 else today.year - 1, self.majors, [*schools] or None,
             *(None if fee is None else round(fee * MILLION) for fee in (self.min_fee, self.max_fee)),
             _provinces(self.provinces))
         if not rows:
@@ -270,19 +310,23 @@ class find_tuition(Tool):
             year = f"{r.year}-{r.year + 1}" if r.year else "nguồn không ghi"
             key = (school.name, school.acronym or "-", _place(school), _fee(r), _fee_per_year(r), year, r.note)
             groups.setdefault(key, []).append(r.program)
+        compared = len(schools) > 1
+        lines = _fit([
+            (name, f"| {name} | {acronym} | {place} | {_programs(programs)} | {' | '.join(others)} |")
+            for (name, acronym, place, *others), programs in groups.items()],
+            MAX_TUITION_ROWS, self._max_chars - TABLE_ROOM, compared)
         table = "\n".join([
-            "| Trường | Viết tắt | Tỉnh thành | Ngành, chương trình | Mức thu | Quy ra mỗi năm | Năm học | Ghi chú |", "|-|-|-|-|-|-|-|-|",
-            *(f"| {name} | {acronym} | {place} | {_programs(programs)} | {' | '.join(others)} |"
-              for (name, acronym, place, *others), programs in list(groups.items())[:MAX_TUITION_ROWS])])
+            "| Trường | Viết tắt | Tỉnh thành | Ngành, chương trình | Mức thu | Quy ra mỗi năm | Năm học | Ghi chú |", "|-|-|-|-|-|-|-|-|", *lines])
         latest = any(r.year and r.year > DATA_DATE.year for _, r in rows)
-        ctx.add_sources([_source(self.label, table, TUITION_URL if latest else DATA_URL)])
-        more = f"\n\nCòn {len(groups) - MAX_TUITION_ROWS} dòng khác có mức cao hơn, đặt min_fee để xem tiếp." \
-            if len(groups) > MAX_TUITION_ROWS else ""
+        ctx.add_sources([_source(self.label, table + _hidden(groups, lines), TUITION_URL if latest else DATA_URL)])
+        hint = "của các trường này, lọc theo majors hoặc xem từng trường" if compared else "có mức cao hơn, đặt min_fee"
+        more = f"\n\nCòn {len(groups) - len(lines)} dòng khác {hint} để xem tiếp." if len(groups) > len(lines) else ""
+        notes += _without_rows(schools, rows)
         return ("Dấu ≈ là ước tính theo 10 tháng, 2 học kỳ hoặc 34 tín chỉ mỗi năm, khoá 4 năm. "
                 f"Dòng ghi năm học trước {LATEST_SCORE_YEAR}-{LATEST_SCORE_YEAR + 1} là mức cũ, trường có thể đã tăng; "
                 "mức mới do trang tổng hợp quy ra mỗi năm, có trường chỉ là mức trung bình, nên khuyên người dùng xem lại ở trang của trường. "
                 "Dòng ghi theo khối, hệ hoặc 'Mọi ngành' là mức chung, phải xem có đúng với ngành đang hỏi không. "
-                f"Bảng chưa có các trường không công bố con số.\n\n{table}{more}")
+                f"Bảng chưa có các trường không công bố con số.\n\n" + "\n\n".join([f"{table}{more}", *notes]))
 
 
 def _range(low: float, high: float, form: str) -> str:
@@ -331,10 +375,12 @@ class search_universities(Tool):
         rows = await search(self.queries, self.section, MAX_RESULTS, _provinces(self.provinces))
         if not rows:
             return "Kho dữ liệu không có thông tin này."
-        found = "\n\n".join(
-            f"### {row.name} - {', '.join(row.provinces) or 'không rõ tỉnh'} ({_age(row.year, row.collected)})\n{row.label}: {row.content}" for row in rows)
+        items = rows_that_fit([
+            f"### {row.name} - {', '.join(row.provinces) or 'không rõ tỉnh'} ({_age(row.year, row.collected)})\n{row.label}: {row.content}"
+            for row in rows], self._max_chars - 100, "\n\n")
+        found = "\n\n".join(items)
         ctx.add_sources([_source(self.label, found, DATA_URL)])
-        return f"{len(rows)} trường khớp nhất, có thể còn trường khác:\n\n{found}"
+        return f"{len(items)} trường khớp nhất, có thể còn trường khác:\n\n{found}"
 
 
 UNIVERSITY_TOOLS: tuple[type[Tool], ...] = (lookup_universities, find_majors, find_tuition, search_universities)

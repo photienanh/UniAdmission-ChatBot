@@ -1,14 +1,16 @@
 """Hội thoại và tin nhắn. Mọi hàm nhận user_id đều chỉ thấy dữ liệu của người đó."""
 
 from datetime import datetime, timezone
+from typing import Sequence
 
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import Row, delete, exists, func, select, update
 
-from uniadmission.core.types import Source, Step
+from uniadmission.core.types import Ending, Source, Step
 from uniadmission.database.connection import session
 from uniadmission.database.models import ChatMessage, ChatSession
 
 TITLE_LENGTH = 50
+ANSWERS_WITH_SOURCES = 2
 
 
 async def create_session(user_id: str, question: str) -> str:
@@ -35,17 +37,27 @@ async def list_sessions(user_id: str) -> list[ChatSession]:
         ))
 
 
-async def list_messages(session_id: str, last: int | None = None) -> list[ChatMessage]:
-    """Tin nhắn theo thứ tự thời gian, có thể chỉ lấy `last` tin gần nhất."""
-    query = select(ChatMessage).where(ChatMessage.session_id == session_id)
+async def list_messages(session_id: str) -> list[ChatMessage]:
     async with session() as db:
-        rows = await db.scalars(query.order_by(ChatMessage.created_at.desc()).limit(last))
-        return list(rows)[::-1]
+        return list(await db.scalars(
+            select(ChatMessage).where(ChatMessage.session_id == session_id).order_by(ChatMessage.created_at)))
+
+
+async def get_history(session_id: str) -> tuple[Sequence[Row], list[Source]]:
+    """Mọi tin nhắn (role, text) và các nguồn đã tra trong vài câu trả lời gần nhất, cũ trước mới sau."""
+    sent = ChatMessage.session_id == session_id
+    async with session() as db:
+        messages = (await db.execute(
+            select(ChatMessage.role, ChatMessage.text).where(sent).order_by(ChatMessage.created_at))).all()
+        sources = await db.scalars(
+            select(ChatMessage.sources).where(sent, func.jsonb_array_length(ChatMessage.sources) > 0)
+            .order_by(ChatMessage.created_at.desc()).limit(ANSWERS_WITH_SOURCES))
+        return messages, [source for answer in list(sources)[::-1] for source in answer]
 
 
 async def add_exchange(
     session_id: str, question: str, answer: str, model_id: str,
-    sources: list[Source], steps: list[Step], asked_at: datetime,
+    sources: list[Source], steps: list[Step], asked_at: datetime, ended: Ending = "",
 ) -> None:
     """Lưu một cặp câu hỏi và câu trả lời."""
     answered_at = datetime.now(timezone.utc)
@@ -53,7 +65,8 @@ async def add_exchange(
     async with session() as db:
         db.add_all([
             ChatMessage(role="user", text=question, created_at=asked_at, **common),
-            ChatMessage(role="bot", text=answer, sources=sources, steps=steps, created_at=answered_at, **common),
+            ChatMessage(role="bot", text=answer, sources=sources, steps=steps, created_at=answered_at,
+                        params={"ended": ended} if ended else {}, **common),
         ])
         await db.execute(update(ChatSession).where(ChatSession.id == session_id).values(updated_at=answered_at))
 

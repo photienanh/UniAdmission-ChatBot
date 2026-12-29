@@ -1,11 +1,13 @@
 // Trang chat: nối thanh bên, danh sách mô hình và khung tin nhắn với nhau
 import { readEvents, renderSteps, Typewriter } from "/static/js/agent.js";
 import { request, send } from "/static/js/api.js";
-import { addMessage, addSources, clearMessages, scrollToEnd } from "/static/js/messages.js";
+import { addMessage, addSources, clearMessages, markEnded, scrollToEnd } from "/static/js/messages.js";
 import { setupModels } from "/static/js/models.js";
 import { setupSessions } from "/static/js/sessions.js";
 
 const MAX_INPUT_HEIGHT = 200;
+const CONTINUE = 'Viết tiếp câu trả lời trên từ chỗ đang dở';
+const SAVE_DELAY = 500; // Chờ server lưu phần đã viết sau khi bị dừng
 
 const layout = document.getElementById('layout');
 const form = document.getElementById('chat-form');
@@ -29,7 +31,12 @@ function canSend() {
 }
 
 function updateInput() {
-    sendButton.disabled = !canSend();
+    // Trong lúc trả lời, nút gửi thành nút dừng
+    const answering = document.querySelector('.message.pending') !== null;
+    sendButton.disabled = !answering && !canSend();
+    sendButton.classList.toggle('stop', answering);
+    sendButton.setAttribute('aria-label', answering ? 'Dừng trả lời' : 'Gửi');
+    sendButton.firstElementChild.className = answering ? 'fas fa-stop' : 'fas fa-arrow-up';
     input.style.height = 'auto';
     input.style.height = `${Math.min(input.scrollHeight, MAX_INPUT_HEIGHT)}px`;
 }
@@ -55,10 +62,25 @@ form.addEventListener('submit', event => {
     if (!canSend()) return;
     const text = input.value.trim();
     input.value = '';
+    submit(text);
+});
+
+sendButton.addEventListener('click', event => {
+    const pending = document.querySelector('.message.pending');
+    if (!pending) return;
+    event.preventDefault();
+    pending.dispatchEvent(new Event('stop'));
+});
+
+document.getElementById('messages').addEventListener('continue', () => {
+    if (!document.querySelector('.message.pending') && models.selected()?.online) submit(CONTINUE);
+});
+
+function submit(text) {
     addMessage({ role: 'user', text });
     ask(text, addMessage({ role: 'bot', pending: true }));
     updateInput();
-});
+}
 
 // --- Hỏi agent ---
 
@@ -68,10 +90,13 @@ async function ask(text, message) {
         if (message.isConnected) scrollToEnd();
     });
     const steps = [];
+    const controller = new AbortController();
+    message.addEventListener('stop', () => controller.abort());
     let result = null;
     try {
         const response = await send('/chat', {
             method: 'POST', body: { text, session_id: sessions.current(), model_id: models.selected().id },
+            signal: controller.signal,
         });
         await readEvents(response, event => {
             if (event.type === 'start') {
@@ -92,12 +117,19 @@ async function ask(text, message) {
         if (!result) throw new Error('kết nối bị ngắt giữa chừng.');
         if (result.type === 'error') typewriter.writeParagraph(result.message);
     } catch (error) {
-        console.error(error);
-        typewriter.writeParagraph(`Xin lỗi, có lỗi xảy ra: ${error.message}`);
+        if (controller.signal.aborted) {
+            result = { ended: 'stopped' };
+            steps.forEach(step => { if (step.status === 'running') step.status = 'error'; });
+            await new Promise(resolve => setTimeout(resolve, SAVE_DELAY));
+        } else {
+            console.error(error);
+            typewriter.writeParagraph(`Xin lỗi, có lỗi xảy ra: ${error.message}`);
+        }
     }
     await typewriter.finish();
     renderSteps(stepsElement, steps);
     addSources(message, result?.sources);
+    markEnded(message, result?.ended);
     message.classList.remove('pending');
     updateInput();
     sessions.refresh();

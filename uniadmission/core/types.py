@@ -1,8 +1,12 @@
 """Kiểu dữ liệu dùng chung giữa các tầng."""
 
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from pydantic import BaseModel, Field
+
+
+# Vì sao câu trả lời dừng sớm: chạm giới hạn độ dài, hoặc người dùng bấm dừng hay đóng trang; "" là đã xong
+Ending = Literal["", "length", "stopped"]
 
 
 class Source(TypedDict):

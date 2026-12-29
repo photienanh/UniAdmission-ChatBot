@@ -59,6 +59,10 @@ class ChatMessage(Base):
     params: Mapped[dict[str, Any]] = mapped_column(default=dict)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
+    @property
+    def ended(self) -> str:
+        return self.params.get("ended", "")
+
 
 class ModelServer(Base):
     __tablename__ = "model_servers"

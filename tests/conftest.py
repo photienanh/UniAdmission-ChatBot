@@ -25,7 +25,7 @@ os.environ.update({
 from uniadmission.core.config import settings  # noqa: E402
 
 MAIN_DB = settings.postgres_db
-settings.postgres_db = TEST_DB = f"{MAIN_DB}_test"
+settings.postgres_db = TEST_DB = f"{MAIN_DB}_test{os.getenv('PYTEST_XDIST_WORKER', '')}"
 
 from uniadmission.api.main import app  # noqa: E402
 from uniadmission.cli.import_universities import tuition_rows  # noqa: E402
