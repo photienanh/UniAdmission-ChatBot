@@ -1,0 +1,38 @@
+"""Kiểu dữ liệu dùng chung giữa các tầng."""
+
+from typing import TypedDict
+
+from pydantic import BaseModel, Field
+
+
+class Source(TypedDict):
+    """Một tài liệu tham khảo mà tool tìm được."""
+
+    url: str
+    title: str
+    description: str
+    text: str
+
+
+class Step(TypedDict):
+    """Một việc agent đã làm, hiển thị cho người dùng."""
+
+    id: int
+    agent: str
+    label: str
+    status: str  # "running", "done" hoặc "error"
+
+
+class ModelInfo(TypedDict):
+    """Một model gọi bằng API key trong .env."""
+
+    id: str
+    name: str
+
+
+class GenerationParams(BaseModel):
+    """Tham số sinh chữ của một agent."""
+
+    temperature: float = Field(0.5, ge=0, le=2)
+    top_p: float = Field(0.9, gt=0, le=1)
+    max_tokens: int = Field(2048, ge=1, le=8192)
