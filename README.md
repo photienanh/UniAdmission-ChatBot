@@ -110,9 +110,9 @@ data/
 │                  aliases.json (tên gọi khác)
 └── school_domains/ danh sách tên miền các trường và notebook sinh ra nó (không còn dùng trong ứng dụng)
 scripts/           crawl và định dạng dữ liệu các trường
-kaggle/            notebook chạy Qwen3-4B bằng vLLM và mở ra ngoài qua ngrok
+kaggle/            notebook chạy Qwen3-8B đã fine-tune bằng vLLM và mở ra ngoài qua ngrok
 colab/             như trên, cho Google Colab (một T4), chỉ để thử nghiệm
-finetune/          dữ liệu và notebook fine-tune Qwen3-4B
+finetune/          tạo dữ liệu, chấm điểm và notebook fine-tune Qwen
 tests/
 ```
 
@@ -157,17 +157,28 @@ Model nhỏ chạy cùng agent với model API, chỉ khác là agent phải tí
 
 **Máy chủ ở localhost hoặc mạng LAN** bị chặn theo mặc định, vì trên server công khai thì ai có tài khoản cũng gọi được vào mạng nội bộ của server. Nếu tự chạy UniAdmission trên máy mình, đặt `ALLOW_PRIVATE_MODEL_SERVERS=true` trong `.env`.
 
-### Chạy Qwen3-4B trên Kaggle
+### Chạy Qwen3-8B trên Kaggle
 
 1. Mở `kaggle/kaggle_deploy.ipynb` trên Kaggle, chọn **GPU T4 x2** và bật Internet.
-2. Thêm secret `NGROK_KEY` ([authtoken ngrok](https://dashboard.ngrok.com)) và `MODEL_API_KEY` (chuỗi bí mật tự đặt).
-3. Run All, đợi khoảng 15 phút, rồi dán địa chỉ và key ở cell cuối vào UniAdmission.
+2. Add Input → Output của notebook train (xem mục dưới). Chưa có bản fine-tune thì đặt `USE_LORA = False` để chạy bản gốc.
+3. Thêm secret `NGROK_KEY` ([authtoken ngrok](https://dashboard.ngrok.com)) và `MODEL_API_KEY` (chuỗi bí mật tự đặt).
+4. Run All, đợi khoảng 15 phút, dán địa chỉ và key ở cell cuối vào UniAdmission, rồi chọn model `Qwen3-8B-LoRA`.
 
-Tài khoản ngrok miễn phí có một tên miền cố định, nên những lần sau chỉ cần chạy lại notebook. Lý do của từng cấu hình vLLM ghi trong notebook. Muốn dùng bản fine-tune thì thêm dataset [LoRA adapter](https://www.kaggle.com/datasets/photienanh/loraweight) và đặt `USE_LORA = True`; bản này chưa được huấn luyện gọi tool.
+Tài khoản ngrok miễn phí có một tên miền cố định, nên những lần sau chỉ cần chạy lại notebook. Lý do của từng cấu hình vLLM ghi trong notebook.
+
+### Fine-tune Qwen3-8B
+
+Mục tiêu là dạy model gọi đúng tool, đọc đúng kết quả và biết hỏi lại, không phải dạy số liệu. Mọi bước đều chạy qua đúng agent của ứng dụng, với context 16K như lúc dùng thật:
+
+1. **Tạo dữ liệu:** `.venv/bin/python -m finetune.generate --conversations 20 --budget 0.2`. DeepSeek viết câu hỏi rồi tự trả lời bằng các tool; mẫu có số không rõ nguồn, tự thêm trường hay bộ lọc thì bị loại. Đọc lại `finetune/data/review.md`, ổn thì tăng hai con số để chạy tiếp.
+2. **Train:** đưa `finetune/data/train.jsonl` lên Kaggle, chạy `finetune/finetune_qwen3_8b.ipynb` (QLoRA, 2 GPU T4).
+3. **Chấm:** `.venv/bin/python -m finetune.evaluate --url https://xxx/v1 --model TÊN` với 50 câu có đáp án, cho cả bản gốc lẫn bản đã train.
+
+Sửa prompt hoặc tool sau khi tạo dữ liệu thì phải tạo lại, `generate.py` tự loại các mẫu của phiên bản cũ. `finetune/qwen_lora_adapter.zip` là LoRA cũ của Qwen3-4B, chưa được huấn luyện gọi tool.
 
 ### Chạy Qwen3-4B trên Google Colab
 
-Mở `colab/colab_deploy.ipynb` trên Colab, chọn **T4 GPU**, thêm `NGROK_KEY` và `MODEL_API_KEY` vào Secrets rồi Run all. Colab chỉ có một T4 nên bản này không dùng model nháp và không hỗ trợ LoRA.
+Mở `colab/colab_deploy.ipynb` trên Colab, chọn **T4 GPU**, thêm `NGROK_KEY` và `MODEL_API_KEY` vào Secrets rồi Run all. Colab chỉ có một T4 nên bản này không hỗ trợ LoRA.
 
 > ⚠️ [Quy định của Colab](https://research.google.com/colaboratory/faq.html) hạn chế dùng máy của họ làm dịch vụ web, tài khoản miễn phí có thể bị ngắt bất cứ lúc nào. Chỉ dùng để thử nghiệm ngắn. Không chạy cùng lúc với bản Kaggle nếu dùng chung tài khoản ngrok miễn phí.
 
@@ -197,10 +208,6 @@ Thêm `--cache THƯ_MỤC` để giữ các trang đã tải. Nguồn là diemth
 - **Đo** (`make eval-rag`): 48 câu hỏi trong `tests/rag/queries.json`. Trên dữ liệu 08/2025: 82% trường đúng nằm trong 12 kết quả đầu, 88% với 25. Sau khi thêm dữ liệu 2026: 67% và 76%, phần lớn vì nhãn gắn theo dữ liệu 08/2025 đã cũ (ví dụ trường nay mới nhận IELTS), nên cần gắn nhãn lại trước khi dùng để so sánh. Ba câu hỏi về số tiền học phí được đo thêm với `find_tuition`: tìm được 36/43 trường đúng. Đã thử `multilingual-e5-base`: chậm gấp đôi mà không tốt hơn.
 
 Trường có tên gọi khác chưa được nhận ra thì thêm vào `data/universities/aliases.json` rồi chạy lại `make import`.
-
-### Fine-tune
-
-`finetune/make_data.py` tạo dữ liệu hỏi đáp (key đặt trong `finetune/api_key.env`), `finetune/finetune_qwen3_4b.ipynb` huấn luyện LoRA.
 
 ## 📖 API
 
