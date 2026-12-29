@@ -1,0 +1,29 @@
+{% extends "auth.html" %}
+{% block title %}Xóa tài khoản - {% endblock %}
+{% block endpoint %}/api/auth/delete_account{% endblock %}
+
+{% block header %}
+<i class="fas fa-exclamation-triangle warning-icon"></i>
+<h1 class="danger">Xóa tài khoản</h1>
+<p>Bạn có chắc chắn muốn xóa tài khoản vĩnh viễn?</p>
+{% endblock %}
+
+{% block form %}
+<div class="warning-box">
+    <h2>Cảnh báo quan trọng:</h2>
+    <ul>
+        <li>Tất cả dữ liệu của bạn sẽ bị xóa vĩnh viễn</li>
+        <li>Lịch sử trò chuyện sẽ không thể khôi phục</li>
+        <li>Hành động này không thể hoàn tác</li>
+        <li>Bạn sẽ cần tạo tài khoản mới để sử dụng lại dịch vụ</li>
+    </ul>
+</div>
+{% call field("Để xác nhận, vui lòng nhập chính xác:", "confirm", placeholder="Nhập DELETE để xác nhận", pattern="DELETE", title="DELETE") %}
+<div class="confirm-text">DELETE</div>
+{% endcall %}
+{{ field("Nhập mật khẩu để xác nhận:", "password", "password", "current-password", placeholder="Mật khẩu của bạn") }}
+<div class="actions">
+    <a href="{{ url_for('index') }}" class="button secondary"><i class="fas fa-arrow-left"></i> Hủy bỏ</a>
+    <button type="submit" class="button danger"><i class="fas fa-trash"></i> Xóa tài khoản</button>
+</div>
+{% endblock %}

@@ -1,0 +1,206 @@
+/* Đăng nhập, đăng ký, xoá tài khoản */
+.auth-page {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 20px;
+    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+}
+
+.card {
+    width: 100%;
+    max-width: 440px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: #ffffff;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+}
+
+.card-header {
+    padding: 32px 30px 24px;
+    border-bottom: 1px solid var(--border);
+    text-align: center;
+}
+
+.card-header h1 {
+    margin-bottom: 8px;
+    font-size: 28px;
+}
+
+.card-header p,
+.card-note {
+    color: var(--muted);
+}
+
+.warning-icon {
+    margin-bottom: 12px;
+    color: var(--danger);
+    font-size: 44px;
+}
+
+h1.danger {
+    color: var(--danger);
+}
+
+.card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 28px 30px;
+}
+
+.field label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.field-input {
+    position: relative;
+}
+
+.field input {
+    width: 100%;
+    padding: 13px 16px;
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    font-size: 16px;
+}
+
+.field input[name*="password"] {
+    padding-right: 48px;
+}
+
+.field input:focus {
+    border-color: var(--text);
+    outline: none;
+}
+
+.password-toggle {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 48px;
+    color: var(--muted);
+    font-size: 17px;
+}
+
+.password-toggle:hover {
+    color: var(--text);
+}
+
+.button {
+    flex: 1;
+    padding: 14px;
+    border-radius: 8px;
+    background: #000000;
+    color: #ffffff;
+    font-size: 16px;
+    font-weight: 600;
+    text-align: center;
+    text-decoration: none;
+}
+
+.button:hover {
+    background: #333333;
+}
+
+.button.secondary {
+    background: var(--hover);
+    color: var(--text);
+}
+
+.button.secondary:hover {
+    background: var(--border);
+}
+
+.button.danger {
+    background: var(--danger);
+}
+
+.button.danger:hover {
+    background: var(--danger-dark);
+}
+
+.button:disabled,
+form:invalid .button.danger {
+    opacity: 0.5;
+}
+
+.card-note {
+    font-size: 15px;
+    text-align: center;
+}
+
+.card-note a {
+    color: var(--text);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.form-message {
+    padding: 12px 16px;
+    border-left: 4px solid var(--danger);
+    border-radius: 8px;
+    background: var(--danger-soft);
+    color: var(--danger-dark);
+    font-size: 14px;
+}
+
+.form-message.success {
+    border-color: var(--success);
+    background: #d1fae5;
+    color: #065f46;
+}
+
+.warning-box {
+    padding: 16px;
+    border-radius: 8px;
+    background: #fef2f2;
+    color: var(--danger-dark);
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.warning-box h2 {
+    margin-bottom: 4px;
+    font-size: 16px;
+}
+
+.warning-box ul {
+    padding-left: 20px;
+}
+
+.confirm-text {
+    margin-bottom: 12px;
+    padding: 10px;
+    border-radius: 6px;
+    background: var(--hover);
+    font-family: monospace;
+    text-align: center;
+}
+
+.actions {
+    display: flex;
+    gap: 12px;
+}
+
+@media (max-width: 480px) {
+    .auth-page {
+        padding: 10px;
+    }
+
+    .card-header,
+    .card-body {
+        padding: 24px 20px;
+    }
+
+    .card-header h1 {
+        font-size: 24px;
+    }
+
+    .actions {
+        flex-direction: column;
+    }
+}

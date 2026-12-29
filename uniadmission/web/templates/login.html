@@ -1,0 +1,15 @@
+{% extends "auth.html" %}
+{% block title %}Đăng nhập - {% endblock %}
+{% block endpoint %}/api/auth/login{% endblock %}
+
+{% block header %}
+<h1>UniAdmission Chatbot</h1>
+<p>Đăng nhập để tiếp tục</p>
+{% endblock %}
+
+{% block form %}
+{{ field("Tên đăng nhập", "username", autocomplete="username", autofocus=True) }}
+{{ field("Mật khẩu", "password", "password", "current-password") }}
+<button type="submit" class="button">Đăng nhập</button>
+<p class="card-note">Chưa có tài khoản? <a href="{{ url_for('register') }}">Đăng ký</a></p>
+{% endblock %}

@@ -1,0 +1,32 @@
+{# Khung chung của các trang tài khoản. js/auth.js gửi mọi ô có `name` tới `endpoint`. #}
+{% extends "base.html" %}
+
+{% macro field(label, name, type="text", autocomplete="off") %}
+<div class="field">
+    <label for="{{ name }}">{{ label }}</label>
+    {{ caller() if caller }}
+    <div class="field-input">
+        <input type="{{ type }}" id="{{ name }}" name="{{ name }}" autocomplete="{{ autocomplete }}" required {{ kwargs | xmlattr }}>
+        {% if type == "password" %}
+        <button type="button" class="password-toggle" aria-label="Hiện mật khẩu"><i class="fas fa-eye"></i></button>
+        {% endif %}
+    </div>
+</div>
+{% endmacro %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}">
+<script type="module" src="{{ url_for('static', path='js/auth.js') }}"></script>
+{% endblock %}
+
+{% block body %}
+<main class="auth-page">
+    <div class="card">
+        <header class="card-header">{% block header %}{% endblock %}</header>
+        <form class="card-body" id="auth-form" data-endpoint="{% block endpoint %}{% endblock %}">
+            <div class="form-message" id="form-message" role="alert" hidden></div>
+            {% block form %}{% endblock %}
+        </form>
+    </div>
+</main>
+{% endblock %}

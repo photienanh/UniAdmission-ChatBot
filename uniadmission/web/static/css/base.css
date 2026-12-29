@@ -1,0 +1,62 @@
+/* Màu và kiểu dùng chung cho mọi trang */
+:root {
+    --text: #000000;
+    --muted: #666666;
+    --border: #e5e5e5;
+    --hover: #f3f4f6;
+    --danger: #dc2626;
+    --danger-dark: #b91c1c;
+    --danger-soft: #fee2e2;
+    --success: #16a34a;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body,
+button,
+input,
+textarea {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    color: var(--text);
+}
+
+button,
+summary {
+    cursor: pointer;
+}
+
+button {
+    border: none;
+    background: none;
+    transition: background-color 0.2s, color 0.2s;
+}
+
+button:disabled {
+    cursor: not-allowed;
+}
+
+/* Thắng cả các phần tử có display riêng */
+[hidden] {
+    display: none !important;
+}
+
+.icon-button {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: var(--muted);
+    font-size: 16px;
+}
+
+.icon-button:hover {
+    background: var(--hover);
+    color: var(--text);
+}

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='css/chat.css') }}">
+<script src="https://cdn.jsdelivr.net/npm/marked@18.4.4/lib/marked.umd.js" integrity="sha384-jNEnTuqSGgoM4cVRjeXME34uTqvv20hwdAqBzDjqmbTZwzOIJeKLFnuBpgC8yIYU" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js" integrity="sha384-Zde7GXYEqivtf6MDEdlJYlSvFw8HvMuFNe97MxA/ZaALvsMNSB/+vUheqcIZyTlL" crossorigin="anonymous" defer></script>
+<script type="module" src="{{ url_for('static', path='js/index.js') }}"></script>
+{% endblock %}
+
+{% block body %}
+<div class="layout" id="layout">
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <button class="new-chat" id="new-chat"><i class="fas fa-plus"></i> Đoạn chat mới</button>
+        </div>
+        <nav class="sessions" id="sessions"></nav>
+        <details class="user-menu" id="user-menu">
+            <summary>
+                <i class="fas fa-user-circle"></i>
+                <span>{{ current_user.username }}</span>
+                <i class="fas fa-chevron-up"></i>
+            </summary>
+            <button id="logout"><i class="fas fa-sign-out-alt"></i> Đăng xuất</button>
+            <a href="{{ url_for('delete_account') }}"><i class="fas fa-trash"></i> Xóa tài khoản</a>
+        </details>
+    </aside>
+
+    <main class="chat" id="chat">
+        <header class="chat-header">
+            <button class="icon-button" id="sidebar-toggle" aria-label="Đóng/mở thanh bên"><i class="fas fa-bars"></i></button>
+            <h1 id="chat-title">UniAdmission Chatbot</h1>
+        </header>
+
+        <div class="chat-scroll" id="chat-scroll">
+            <div class="messages" id="messages"></div>
+            {# CSS chỉ hiện khi #messages trống #}
+            <section class="welcome">
+                <h2>UniAdmission Chatbot</h2>
+                <p>Xin chào! Tôi là UniAdmission Bot. Bạn có thể hỏi tôi bất kỳ thông tin gì về tuyển sinh đại học.</p>
+                <div class="examples" id="examples">
+                    {% for icon, prompt in [
+                        ("graduation-cap", "Điểm chuẩn Trường Đại học Công nghệ - Đại học Quốc gia Hà Nội"),
+                        ("brain", "Các trường đào tạo ngành Trí tuệ nhân tạo"),
+                        ("laptop-code", "Ngành CNTT có tốt không?"),
+                    ] %}
+                    <button><i class="fas fa-{{ icon }}"></i> <span>{{ prompt }}</span></button>
+                    {% endfor %}
+                </div>
+            </section>
+        </div>
+
+        <footer class="composer">
+            <div class="model-menu" id="model-menu" hidden>
+                <h2>Chọn mô hình trả lời</h2>
+                <div class="models-list" id="models-list"></div>
+                <form class="server-form" id="server-form">
+                    <label for="server-url">Kết nối máy chủ mô hình (API kiểu OpenAI)</label>
+                    <div class="server-fields">
+                        <input type="text" id="server-url" placeholder="https://ten-cua-ban.ngrok-free.app/v1" maxlength="500" autocomplete="off" spellcheck="false" required>
+                        <input type="password" id="server-key" placeholder="API key (nếu có)" maxlength="500" autocomplete="off">
+                        <button type="submit" id="server-submit">Kết nối</button>
+                    </div>
+                    <p class="server-message" id="server-message" role="status"></p>
+                </form>
+            </div>
+            <form class="chat-form" id="chat-form">
+                <button type="button" class="icon-button" id="model-toggle" title="Chọn mô hình trả lời">
+                    <i class="fas fa-robot"></i>
+                    <span class="status-dot" id="model-status" hidden></span>
+                </button>
+                <textarea id="user-input" placeholder="Nhập câu hỏi về tuyển sinh..." rows="1" autofocus></textarea>
+                <button type="submit" class="send" id="send-button" aria-label="Gửi" disabled><i class="fas fa-arrow-up"></i></button>
+            </form>
+        </footer>
+    </main>
+</div>
+
+<dialog class="sources" id="sources">
+    <header>
+        <h2><i class="fas fa-link"></i> Nguồn tham khảo</h2>
+        <form method="dialog"><button class="icon-button" aria-label="Đóng"><i class="fas fa-times"></i></button></form>
+    </header>
+    <div class="sources-list" id="sources-list"></div>
+</dialog>
+{% endblock %}
