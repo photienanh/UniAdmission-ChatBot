@@ -1,340 +1,215 @@
 # UniAdmission-ChatBot
 
-![Python](https://img.shields.io/badge/python-v3.9+-blue.svg)
+![Python](https://img.shields.io/badge/python-3.12+-blue.svg)
 ![FastAPI](https://img.shields.io/badge/FastAPI-green.svg)
-![Qwen](https://img.shields.io/badge/Qwen3-4B-orange.svg)
-![VLLM](https://img.shields.io/badge/vLLM-inference-red.svg)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-336791.svg)
+![vLLM](https://img.shields.io/badge/vLLM-Qwen3--4B-orange.svg)
 
-Một chatbot AI hỗ trợ tư vấn tuyển sinh đại học thông minh.
+Hệ thống AI agent tư vấn tuyển sinh đại học: agent điều phối tự tra kho dữ liệu, giao việc cho agent tìm web khi cần, rồi trả lời kèm nguồn.
 
-🌐 **Demo trực tiếp**: [https://uniadmission.me](https://uniadmission.me)
+🌐 **Demo**: [https://uniadmission.me](https://uniadmission.me)
 
-## 📋 Mục lục
+## 🧩 Hệ thống agent
 
-- [🎯 Tổng quan](#-tổng-quan)
-- [✨ Tính năng chính](#-tính-năng-chính)
-- [🧩 Kiến trúc hệ thống](#-kiến-trúc-hệ-thống)
-- [🚀 Cài đặt](#-cài-đặt)
-- [🚀 Triển khai Kaggle](#-triển-khai-kaggle)
-- [📖 Sử dụng](#-sử-dụng)
-- [📚 API Documentation](#-api-documentation)
-- [📁 Cấu trúc thư mục](#-cấu-trúc-thư-mục)
-- [🔧 Cấu hình nâng cao](#-cấu-hình-nâng-cao)
+```
+Câu hỏi ──► Agent điều phối ◄──────────────┐
+              │  tự chọn tool, xem kết quả,│ kết quả
+              │  tra tiếp nếu chưa đủ      │
+              ├─► lookup_universities ─────┤  trọn mục thông tin của các trường
+              ├─► find_majors ─────────────┤  lọc điểm chuẩn theo ngành, năm, khoảng điểm
+              ├─► find_tuition ────────────┤  lọc học phí theo ngành, mức tiền mỗi năm
+              ├─► search_universities ─────┤  tìm lai: từ khoá + ngữ nghĩa (pgvector)
+              └─► research_web ──► Agent tìm web ◄─┐
+                                     ├─► search_web┤  Brave Search, xếp hạng lại
+                                     └─► read_page ┘  đọc nội dung trang
+```
 
-## 🎯 Tổng quan
+- **Agent điều phối** (`agents/orchestrator.py`) nói chuyện với người dùng. Mỗi lượt nó gọi một hoặc nhiều tool cùng lúc, đọc kết quả rồi quyết định tra tiếp hay trả lời. Câu hỏi thiếu thông tin quan trọng (chưa rõ trường nào, nhờ chọn trường mà chưa có điểm...) thì nó hỏi lại người dùng; câu hỏi lại là một câu trả lời bình thường, lượt sau agent đọc tiếp từ lịch sử hội thoại.
+- **Agent tìm web** (`agents/web_researcher.py`) nhận nhiệm vụ từ agent điều phối, tự tìm, chọn trang để đọc, đổi từ khoá, rồi báo cáo lại kèm URL. Người dùng không phải bật tắt gì: agent điều phối tự quyết định khi nào cần tìm web, agent tìm web tự quyết định tìm thế nào (từ khoá, ưu tiên trang chính thức, giới hạn thời gian đăng). Cần có `BRAVE_API_KEY`.
+- Cả hai dùng chung một vòng lặp trong `agents/base.py`, có giới hạn số lượt, thời gian và số trang web.
+- Giao diện hiện từng bước agent đang làm; các bước và nguồn được lưu cùng câu trả lời.
+- Kho dữ liệu gồm 382 trường: các trường đại học cả nước, cùng cao đẳng, trung cấp ở Hà Nội. Điểm chuẩn, tuyển sinh có đến 2026 (một số trường đã có thông tin 2027); học phí 2026-2027 theo từng ngành có ở 122 trường. Agent biết năm của từng mục, nên chỉ tìm thêm trên web khi số liệu trong kho đã cũ. Lọc được theo tỉnh, dùng tên tỉnh cũ hay mới đều được.
 
-UniAdmission-ChatBot là một hệ thống chatbot AI được thiết kế đặc biệt để hỗ trợ học sinh, phụ huynh và các bên liên quan trong việc tư vấn tuyển sinh đại học tại Việt Nam. 
+### Thêm tool
 
-Hệ thống sử dụng mô hình **Qwen3-4B được fine-tune** riêng cho nhiệm vụ tư vấn tuyển sinh, kết hợp với **intelligent routing system** để tự động lựa chọn giữa **Local Database Search** và **Web Search** tùy theo loại câu hỏi.
+Tạo một class kế thừa `Tool` (`tools/base.py`): tên class là tên tool, docstring là mô tả, field là tham số, `run()` trả về văn bản cho model. Thêm class vào `UNIVERSITY_TOOLS` hoặc `WEB_TOOLS` thì cả agent lẫn MCP server đều có tool đó.
 
-### 🔍 **Smart Search Routing**
-- **Local Database**: Cho câu hỏi về điểm chuẩn, học phí, thông tin cụ thể của trường/ngành
-- **Web Search**: Cho câu hỏi về tin tức, thông tin cập nhật, xu hướng tuyển sinh, thông tin 3 công khai
+### MCP server
 
-## ✨ Tính năng chính
+Các tool cũng dùng được từ ứng dụng hỗ trợ MCP (Claude Desktop, IDE...) qua stdio, ví dụ:
 
-- **🤖 Fine-tuned Qwen3-4B**: Mô hình AI được fine-tune đặc biệt cho lĩnh vực tư vấn tuyển sinh
-- **🧠 Intelligent Search Routing**: Tự động phân tích câu hỏi và chọn phương pháp tìm kiếm tối ưu
-  - **Local Database Search**: Cho thông tin chuẩn về trường, ngành, điểm chuẩn
-  - **Web Search**: Cho tin tức và thông tin cập nhật
-- **📊 Local Database**: Cơ sở dữ liệu chứa thông tin chi tiết của 200+ trường đại học
-- **🚀 VLLM Inference**: Triển khai mô hình trên Kaggle với vLLM để tối ưu tốc độ
-- **👤 Hệ thống xác thực**: Đăng nhập/đăng ký với session management
-- **💬 Lịch sử hội thoại**: Lưu trữ và quản lý conversations với streaming response
-- **🌐 Multi-source Integration**: Kết hợp dữ liệu từ local DB, web search và fine-tuned model
-- **📱 Responsive Web UI**: Giao diện thân thiện
+```json
+{
+  "mcpServers": {
+    "uniadmission": {
+      "command": "make",
+      "args": ["-s", "-C", "/đường/dẫn/UniAdmission-ChatBot", "mcp"]
+    }
+  }
+}
+```
 
-## 🧩 Kiến trúc hệ thống
+Cần bật database trước bằng `make db`. Agent trong web app gọi tool trực tiếp, không qua MCP.
 
-### Frontend (Web Application)
-- **Web Interface**: HTML/CSS/JavaScript với chat interface
-- **Templates**: Jinja2 cho login, register, chat, admin pages
-- **Real-time**: Streaming responses từ backend
+### Model
 
-### Backend API (FastAPI)
-- **Authentication Routes**: JWT-based user management
-- **Chat Routes**: Conversation handling với session management  
-- **Intelligent Router**: Phân tích câu hỏi và chọn search strategy
-- **Stream Management**: Quản lý real-time responses từ Kaggle
+| Trên giao diện | Model | Key trong `.env` |
+|---|---|---|
+| GPT-6 Luna | `gpt-6-luna` | `OPENAI_API_KEY` |
+| DeepSeek V4.1 Flash (OpenRouter) | `deepseek/deepseek-v4.1-flash-1214` | `OPENROUTER_API_KEY` |
+| DeepSeek V4.1 Flash | `deepseek-flash` (DeepSeek-V4.1-Flash-1214) | `DEEPSEEK_API_KEY` |
 
-### AI/ML Pipeline
-- **Qwen3-4B Fine-tuned**: Được training trên 1000+ Q&A tuyển sinh đại học tại Việt Nam
-- **Smart Query Router**: Phân loại câu hỏi và chọn data source phù hợp
-  ```python
-  # Local DB: "Điểm chuẩn CNTT UET 2024?"
-  # Web Search: "Xu hướng tuyển sinh 2025?"
-  ```
-- **Local Database**: FAISS với multilingual-e5-small embeddings
-- **Kaggle Deployment**: vLLM inference server với ngrok tunneling
+Người dùng chọn model bằng nút cạnh ô nhập câu hỏi; chỉ model có key mới hiện ra. Model đang chọn bị lỗi trước khi trả lời thì tự chuyển sang model có key kế tiếp; tin nhắn lưu lại đúng model đã trả lời. Sửa danh sách model trong `uniadmission/llm/providers.py`.
 
-### Data Architecture
-- **Local DB Structure**:
-  ```
-  📁 vectordb/
-  ├── 🏫 200+ universities × 4 sections each
-  │   ├── thong_tin_chung (general info)
-  │   ├── hoc_phi (tuition fees)  
-  │   ├── diem_chuan (admission scores)
-  │   └── tuyen_sinh (admission info)
-  ```
-- **Web Search**: Brave API + Google Custom Search
-- **Cache System**: Database cache với auto-refresh 15 phút
+Ngoài ra mỗi người dùng tự kết nối được [máy chủ mô hình](#️-máy-chủ-mô-hình) của mình. Mọi model đều chạy cùng một agent, cùng prompt và công cụ.
 
 ## 🚀 Cài đặt
 
-### Yêu cầu hệ thống
-- Python 3.9+ (ưu tiên Python 3.12+)
-- pip hoặc conda
-- GPU (khuyến nghị cho việc chạy mô hình AI)
+Cần Python 3.12+, Docker và `make`.
 
-### Bước 1: Clone repository
 ```bash
 git clone https://github.com/photienanh/UniAdmission-ChatBot.git
 cd UniAdmission-ChatBot
+
+make db               # tạo .venv, .env, sinh mật khẩu và bật PostgreSQL
+# điền ít nhất một API key LLM vào .env, thêm BRAVE_API_KEY nếu muốn tìm trên web
+make import           # nạp dữ liệu các trường vào pgvector
+make run              # http://localhost:8000
 ```
 
-### Bước 2: Tạo môi trường ảo
+> Thư mục `data/` không nằm trên GitHub. Xin bản dữ liệu từ nhóm phát triển rồi đặt vào `data/universities/` trước khi chạy `make import` và `make test`.
+
+PostgreSQL mở ở cổng **5433** (chỉ localhost) để không đụng PostgreSQL khác trên máy; đổi bằng `POSTGRES_PORT`. Gõ `make` để xem mọi lệnh.
+
+### Nâng cấp từ bản dùng SQLite
+
 ```bash
-python -m venv venv
-# Windows
-venv\Scripts\activate
-# Linux/Mac
-source venv/bin/activate
+make migrate-sqlite SQLITE=app/instance/chatbot.db
 ```
 
-### Bước 3: Cài đặt dependencies
-```bash
-pip install -r requirements.txt
-```
-
-### Bước 4: Cấu hình môi trường
-Tạo file `.env` trong thư mục `app/config/`:
-```env
-JWT_SECRET_KEY=your_secret_key_here
-DATABASE_URL=your_database_url
-GPT_API_KEY=your_openai_api_key
-GOOGLE_API_KEY=your_google_api_key
-BRAVE_API_KEY=your_brave_api_key
-```
-
-### Bước 5: Chạy ứng dụng
-```bash
-# Development mode
-cd app
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
-
-# Production mode
-cd app  
-uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4
-```
-
-Ứng dụng sẽ chạy tại: `http://localhost:8000`
-
-## 🚀 Triển khai Kaggle
-
-### Bước 1: Bật GPU T4 trong Kaggle
-1. Tạo hoặc mở Kaggle Notebook
-2. Vào **Settings** → **Accelerator** 
-3. Chọn **GPU T4 x2** (recommend)
-
-### Bước 2: Setup Kaggle Notebook
-Dự án sử dụng Kaggle để deploy mô hình Qwen3-4B với vLLM:
-
-1. **Upload notebook**: `kaggle/kaggle_deploy.ipynb`
-2. **Upload LoRA adapter lên Kaggle Dataset hoặc Add Input dataset [LoRA Adapter dataset](https://www.kaggle.com/datasets/photienanh/loraweight)**
-3. **Cấu hình secrets** trong Kaggle:
-   ```
-   NGROK_KEY: Your ngrok auth token
-   BRAVE_API_KEY: Brave search API key
-   GOOGLE_API_KEY: Google search API key
-   ```
-
-4. **Chạy notebook** - sẽ tự động:
-   - Download và unpack các module (vllm_worker, web_search, server)
-   - Load Qwen3-4B + LoRA adapter
-   - Khởi động vLLM inference server
-   - Tạo ngrok tunnel cho public access
-   - **Đợi admin phê duyệt server**
-   - Connect với main application sau khi được approve
-
-### Kaggle Architecture
-```python
-# Kaggle deployment stack
-Qwen3-4B (Base Model)
-├── LoRA Fine-tuned Adapter (trên dữ liệu Q&A tuyển sinh)  
-├── vLLM Inference Engine (fast generation)
-├── Smart Query Router (local db vs web search)
-├── ngrok Tunnel (public access)
-└── FastAPI Integration (seamless connection)
-```
-
-### Model Performance
-- **Base Model**: Qwen3-4B (4B parameters)
-- **Fine-tuning**: LoRA on 1000+ Vietnamese admission Q&As
-- **Inference Speed**: ~50 tokens/second trên Kaggle GPU
-- **Context Length**: 8K tokens
-- **Languages**: Vietnamese + English
-
-## 📖 Sử dụng
-
-### Web Interface
-1. Truy cập [https://uniadmission.me](https://uniadmission.me) hoặc `http://localhost:8000`
-2. Đăng ký/Đăng nhập tài khoản
-3. Bắt đầu chat với bot:
-   - **Local DB queries**: "Điểm chuẩn CNTT UET 2024?", "Học phí ngành Y ĐHQGHN?"
-   - **Web search queries**: "Thông báo tuyển sinh mới nhất", "Xu hướng ngành hot 2025"
-
-### Ví dụ câu hỏi
-```
-🎯 Local Database (thông tin chuẩn):
-- "Điểm chuẩn ngành CNTT trường UET năm 2024?"
-- "Học phí các ngành của ĐHBK Hà Nội?"  
-- "Thông tin tuyển sinh trường FPT?"
-
-🌐 Web Search (thông tin cập nhật):
-- "Tin tức tuyển sinh đại học mới nhất?"
-- "Xu hướng ngành nghề hot năm 2025?"
-- "Thông báo tuyển sinh bổ sung?"
-```
-
-### Smart Routing Logic
-Hệ thống tự động phân tích câu hỏi và chọn data source:
-- **Từ khóa trường cụ thể** + **điểm chuẩn/học phí** → Local DB
-- **Câu hỏi chung** + **xu hướng/tin tức** → Web Search
-
-### API Endpoints
-- `POST /chat`: Gửi tin nhắn tới chatbot
-- `GET /chat/{stream_id}`: Nhận streaming response
-- `GET /sessions`: Lấy danh sách sessions của user
-- `GET /session/{session_id}/messages`: Lấy lịch sử tin nhắn
-- `DELETE /session/{session_id}`: Xóa session
-
-### Ví dụ sử dụng API
-```python
-import requests
-
-# Gửi tin nhắn với local DB search
-response = requests.post("http://localhost:8000/chat", json={
-    "text": "Điểm chuẩn ngành CNTT UET 2024?",
-    "model_id": "Qwen/Qwen3-4B",
-    "session_id": None,
-    "params": {
-        "k_pages": 3,  # Enable search
-        "k_docs": 5,
-        "max_tokens": 512,
-        "temperature": 0.1
-    }
-})
-
-print(response.json())
-```
-
-## 📚 API Documentation
-
-Sau khi chạy ứng dụng, bạn có thể truy cập:
-- **Swagger UI**: `http://localhost:8000/docs`
-- **ReDoc**: `http://localhost:8000/redoc`
+Lệnh này chép người dùng (giữ nguyên mật khẩu) và lịch sử chat; file SQLite chỉ được đọc, chạy lại không tạo bản ghi trùng.
 
 ## 📁 Cấu trúc thư mục
 
 ```
-UniAdmission-ChatBot/
-├── app/
-│   ├── main.py                 # FastAPI application entry point
-│   ├── backend/
-│   │   ├── app_.py            # FastAPI app configuration & lifespan
-│   │   ├── llm/               # LLM management và integrations
-│   │   │   ├── manager.py         # Model manager với intelligent routing
-│   │   │   ├── kaggle.py          # Kaggle VLLM integration
-│   │   │   └── gemini.py          # Gemini API integration
-│   │   ├── cache/             # Caching system
-│   │   │   ├── database_cache.py    # Local DB cache với auto-refresh
-│   │   │   └── history_cache.py   # Chat history caching
-│   │   ├── search/            # Search strategies
-│   │   │   ├── search_router.py   # Smart query routing
-│   │   │   ├── localdb_search.py # Local database search
-│   │   │   └── web_search.py      # Web search integration
-│   │   ├── route/             # API routes
-│   │   │   ├── chat.py           # Chat endpoints với smart routing
-│   │   │   ├── auth.py           # Authentication
-│   │   │   ├── admin.py          # Admin management routes
-│   │   │   ├── kaggle.py         # Kaggle server management
-│   │   │   ├── script.py         # Module distribution
-│   │   │   └── template.py       # Web template serving
-│   │   └── schema/            # Pydantic models và types
-│   ├── frontend/
-│   │   ├── static/            # CSS, JS, images
-│   │   └── templates/         # Jinja2 templates
-│   ├── config/                # Environment configuration
-│   ├── core/                  # Core utilities và types
-│   └── database/              # Database models & operations
-├── finetune/
-│   ├── make_data.py           # Script tạo training data từ OpenAI
-│   ├── finetune_qwen3_4b.ipynb   # Jupyter notebook fine-tuning
-│   ├── data.jsonl            # Training conversations
-│   └── qwen_lora_adapter.zip  # Trained LoRA weights
-├── kaggle/                    # 🚀 Kaggle deployment modules
-│   ├── kaggle_deploy.ipynb       # Kaggle deployment notebook
-│   ├── server/                # Server logic modules
-│   │   ├── router.py             # FastAPI routes
-│   │   ├── schema.py             # Type definitions
-│   │   └── server.py             # Server construction
-│   ├── web_search/            # Web search pipeline
-│   │   ├── web_search.py         # Enhanced search với page titles
-│   │   ├── pipeline.py           # Search pipeline
-│   │   └── component/            # Search components
-│   └── vllm_worker/           # VLLM engine management
-├── vector_database/
-│   ├── create_vector_db.py    # Script tạo FAISS vector DB
-│   ├── university_mapping.json   # University code mappings
-│   ├── crawl/                 # Web crawling cho university data
-│   └── vectordb/              # FAISS index files
-└── README.md
+uniadmission/
+├── agents/        base (vòng lặp agent), orchestrator, web_researcher, prompts
+├── tools/         base (khung tool), universities (kho dữ liệu), web (Brave), schools (nhận diện tên trường)
+├── mcp_server.py  mở các tool cho ứng dụng ngoài qua MCP
+├── rag/           text (làm sạch, tách từ), chunking (cắt đoạn), search (tìm kiếm lai)
+├── llm/           providers (GPT, DeepSeek, OpenRouter và dự phòng), embeddings (multilingual-e5-small)
+├── services/      chat (chạy agent và phát sự kiện), model_servers (máy chủ mô hình của người dùng)
+├── database/      connection, models, migrations/*.sql, repositories/
+├── api/           ứng dụng FastAPI: main, routes/, schemas, deps
+├── web/           giao diện: templates/, static/{css,js,img}
+├── core/          config (.env), security (JWT, mật khẩu), types
+└── cli/           import_universities, migrate_sqlite
+data/
+├── universities/  cả nước: scores.json (điểm chuẩn mới nhất), admissions.json (tuyển sinh, học phí từng ngành);
+│                  Hà Nội 08/2025: universities.json (từ raw.json), tuition.json (học phí dạng số), extra.json (trường bổ sung);
+│                  aliases.json (tên gọi khác)
+└── school_domains/ danh sách tên miền các trường và notebook sinh ra nó (không còn dùng trong ứng dụng)
+scripts/           crawl và định dạng dữ liệu các trường
+kaggle/            notebook chạy Qwen3-4B bằng vLLM và mở ra ngoài qua ngrok
+finetune/          dữ liệu và notebook fine-tune Qwen3-4B
+tests/
 ```
 
-## 🔧 Cấu hình nâng cao
+## 🖥️ Máy chủ mô hình
 
-### Fine-tuning Qwen3-4B
-1. **Tạo training data**:
+Bấm nút chọn mô hình → dán địa chỉ API vào ô **Kết nối máy chủ mô hình** (thêm API key nếu có). UniAdmission tự lấy tên các model và hiện trạng thái: 🟢 đang hoạt động, 🔴 không hoạt động. Chỉ chat được khi chấm xanh.
+
+- UniAdmission luôn là bên gọi đi; máy chủ không cần biết gì về UniAdmission.
+- Trạng thái được kiểm tra lại mỗi 15 giây khi trang đang mở, và ngay trước mỗi câu hỏi. Không ping khi không ai mở trang, để không tốn hạn mức 20.000 request mỗi tháng của ngrok miễn phí.
+- Máy chủ là của riêng từng tài khoản. API key lưu trong database và không gửi về trình duyệt.
+- Máy chủ lỗi thì báo lỗi, không tự chuyển sang model API: người dùng đã chọn nơi nhận hội thoại của mình.
+
+### Quy chuẩn kết nối
+
+| Yêu cầu | Chi tiết |
+|---|---|
+| `GET {địa chỉ}/models` | Trả `{"data": [{"id": "tên model", "max_model_len": 16384}]}` trong 6 giây. Vừa để lấy tên model, vừa để kiểm tra còn sống |
+| `POST {địa chỉ}/chat/completions` | Kiểu OpenAI, hỗ trợ `stream: true`, `tools` và `tool_choice` (`auto`, `none`) |
+| Gọi tool | **Bắt buộc**, vì agent tra cứu bằng tool |
+| Context | Ít nhất 8.192 token, nên từ 16.384. Lấy từ `max_model_len` (vLLM, SGLang) hoặc `meta.n_ctx` (llama.cpp); không có thì coi là 16.384 |
+| Xác thực | Không bắt buộc. Có thì dùng `Authorization: Bearer <key>` |
+| Trường ngoài chuẩn | Phải bỏ qua hoặc hiểu `chat_template_kwargs` và `reasoning_effort: "none"` (UniAdmission gửi để tắt suy nghĩ) |
+
+Địa chỉ nhận cả `https://host`, `https://host/v1` và đường dẫn đầy đủ tới một endpoint.
+
+| Phần mềm | Cách chạy |
+|---|---|
+| vLLM | `vllm serve MODEL --enable-auto-tool-choice --tool-call-parser hermes` (parser tuỳ model) |
+| llama.cpp | `llama-server -m model.gguf --jinja -c 16384` |
+| Ollama | `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`. Bắt buộc đặt: máy dưới 24 GB VRAM mặc định chỉ có 4K, phần thừa bị cắt mà không báo lỗi |
+
+**Máy chủ ở localhost hoặc mạng LAN** bị chặn theo mặc định, vì trên server công khai thì ai có tài khoản cũng gọi được vào mạng nội bộ của server. Nếu tự chạy UniAdmission trên máy mình, đặt `ALLOW_PRIVATE_MODEL_SERVERS=true` trong `.env`.
+
+### Chạy Qwen3-4B trên Kaggle
+
+1. Mở `kaggle/kaggle_deploy.ipynb` trên Kaggle, chọn **GPU T4 x2** và bật Internet.
+2. Thêm secret `NGROK_KEY` ([authtoken ngrok](https://dashboard.ngrok.com)) và `MODEL_API_KEY` (chuỗi bí mật tự đặt).
+3. Run All, đợi khoảng 15 phút, rồi dán địa chỉ và key ở cell cuối vào UniAdmission.
+
+Tài khoản ngrok miễn phí có một tên miền cố định, nên những lần sau chỉ cần chạy lại notebook. Lý do của từng cấu hình vLLM ghi trong notebook. Muốn dùng bản fine-tune thì thêm dataset [LoRA adapter](https://www.kaggle.com/datasets/photienanh/loraweight) và đặt `USE_LORA = True`; bản này chưa được huấn luyện gọi tool.
+
+## 🔧 Cập nhật dữ liệu
+
+**Các trường cả nước** – chạy lại sau khi các trường công bố điểm chuẩn (khoảng tháng 8) và khi có đề án tuyển sinh mới:
+
 ```bash
-cd finetune
-# Cấu hình API keys trong api_key.env
-python make_data.py  # Tạo 1000+ Q&A pairs từ GPT-4
+.venv/bin/python -m scripts.crawl_scores       # → scores.json, khoảng 10 phút
+.venv/bin/python -m scripts.crawl_admissions   # → admissions.json, khoảng 20 phút
+# sửa SCORES_DATE và LATEST_SCORE_YEAR trong uniadmission/tools/universities.py
+make import                                    # lần đầu khoảng 10 phút để tính embedding, lần sau chỉ tính đoạn mới
 ```
 
-2. **Fine-tune model**:
-   - Mở notebook `finetune/finetune_qwen3_4b.ipynb`
-   - Chạy LoRA fine-tuning trên training data
-   - Export adapter weights để deploy trên Kaggle
+Thêm `--cache THƯ_MỤC` để giữ các trang đã tải. Nguồn là diemthi.tuyensinh247.com, học phí từng ngành do trang này quy ra mỗi năm. Trường đã có trong `universities.json` thì dùng bản mới cho tuyển sinh và học phí, trừ khi bản mới ghi số liệu cũ hơn.
 
-### Cập nhật Vector Database
+**Dữ liệu cũ của các trường ở Hà Nội** – `scripts/crawl_universities.py` rồi `scripts/format_universities.py` (cần `pip install selenium crawl4ai`), sau đó sửa `DATA_DATE`.
+
+**Học phí dạng số của dữ liệu cũ** – `data/universities/tuition.json`, chỉ dùng cho trường chưa có học phí từng ngành trong `admissions.json`, chép tay từ mục học phí của `universities.json` vì nguồn viết mỗi trường một kiểu. Mỗi dòng gồm `program`, `unit` (năm, học kỳ, tháng, tín chỉ, khoá), `fee` (đồng, hoặc `[thấp, cao]`; 0 là miễn), và nếu có: `year` (năm bắt đầu năm học), `per_year` (nguồn tự quy ra cả năm), `broad` (mức chung, không kể tên từng ngành), `note`. `make test` kiểm tra mọi số tiền và năm đều có trong nguồn, nên sửa `universities.json` thì phải sửa cả file này.
+
+> ⚠️ Kiểm tra lúc 12/2026: trang nguồn của hai script này (hoctap.coccoc.com) đã mất tên ngành và phần lớn điểm chuẩn, học phí thì chưa cập nhật. Chạy lại sẽ ghi đè dữ liệu tốt hơn đang có.
+
+### Quy trình RAG
+
+- **Nạp** (`make import`): bỏ Markdown và link, cắt đoạn theo từng trường thông tin (phương thức, hồ sơ, đối tượng...), tối đa khoảng 600 ký tự; tách từ đơn và cụm hai từ, có dấu và không dấu; ghi năm mà nội dung nói tới.
+- **Tìm** (`search_universities`): agent đưa ra vài cách diễn đạt của cùng một ý; PostgreSQL chấm mỗi đoạn 70% theo từ khoá (từ hiếm nặng hơn) và 30% theo vector, rồi giữ đoạn tốt nhất của mỗi trường.
+- **Đo** (`make eval-rag`): 48 câu hỏi trong `tests/rag/queries.json`. Trên dữ liệu 08/2025: 82% trường đúng nằm trong 12 kết quả đầu, 88% với 25. Sau khi thêm dữ liệu 2026: 67% và 76%, phần lớn vì nhãn gắn theo dữ liệu 08/2025 đã cũ (ví dụ trường nay mới nhận IELTS), nên cần gắn nhãn lại trước khi dùng để so sánh. Ba câu hỏi về số tiền học phí được đo thêm với `find_tuition`: tìm được 36/43 trường đúng. Đã thử `multilingual-e5-base`: chậm gấp đôi mà không tốt hơn.
+
+Trường có tên gọi khác chưa được nhận ra thì thêm vào `data/universities/aliases.json` rồi chạy lại `make import`.
+
+### Fine-tune
+
+`finetune/make_data.py` tạo dữ liệu hỏi đáp (key đặt trong `finetune/api_key.env`), `finetune/finetune_qwen3_4b.ipynb` huấn luyện LoRA.
+
+## 📖 API
+
+Swagger tại `http://localhost:8000/docs`. Các endpoint chat cần cookie đăng nhập.
+
+| Endpoint | Việc |
+|---|---|
+| `GET /models` | Các model gọi bằng API key trong `.env` |
+| `GET /model-servers` · `POST /model-servers` · `DELETE /model-servers/{id}` | Máy chủ mô hình của người dùng: trạng thái, kết nối, gỡ |
+| `POST /chat` | Hỏi agent, trả về luồng sự kiện NDJSON |
+| `GET /sessions` · `GET /session/{id}/messages` · `DELETE /session/{id}` | Lịch sử |
+
+```json
+POST /chat
+{
+  "text": "Điểm chuẩn ngành CNTT UET 2024?",
+  "model_id": "openai:gpt-6-luna",
+  "session_id": null
+}
+```
+
+Mỗi dòng trả về là một sự kiện: `start` (session_id), `step` (việc agent đang làm), `text` (đoạn câu trả lời), `discard` (bỏ phần chữ đã gửi), cuối cùng là `done` (model_id, sources) hoặc `error`.
+
+## ✅ Test
+
 ```bash
-cd vector_database/crawl
-
-# Crawl dữ liệu mới từ các trường
-python selenium_crawler.py -> python re_format.py -> python create_mapping.py
-
-# Rebuild vector database
-cd ..
-python create_vector_db.py
-# Tạo 800+ documents (200 trường × 4 sections)
+make test
 ```
 
-### Kaggle Deployment Update
-1. **Upload LoRA weights**: Tải `qwen_lora_adapter.zip` lên Kaggle dataset
-2. **Update notebook**: Modify `kaggle_deploy.ipynb` với model mới
-3. **Restart inference**: Kaggle sẽ auto-reload với tunnel mới
-
-### Modular Architecture Benefits
-- **Clean separation**: Logic tách rời giữa app/ và kaggle/
-- **Easy maintenance**: Mỗi module có trách nhiệm riêng biệt
-- **Scalable**: Dễ dàng thêm/sửa modules mà không ảnh hưởng toàn hệ thống
-- **Optimized deployment**: kaggle_deploy.py chỉ ~80 dòng thay vì 280+ dòng
-
-### Performance Tuning
-- **Database Cache**: Auto-refresh 15 phút cho real-time updates
-- **vLLM**: Optimized inference với quantization
-- **Smart Routing**: Giảm 60% response time bằng cách chọn đúng data source
-- **Clean imports**: Chỉ import những gì cần thiết, giảm dependency overhead
-
-**⭐ Nếu project này hữu ích cho bạn, hãy give star để ủng hộ nhé!**
+Test tạo database riêng `uniadmission_test` rồi xoá đi, không gọi LLM hay web.
