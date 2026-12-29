@@ -1,0 +1,65 @@
+"""Hội thoại và tin nhắn. Mọi hàm nhận user_id đều chỉ thấy dữ liệu của người đó."""
+
+from datetime import datetime, timezone
+
+from sqlalchemy import delete, exists, select, update
+
+from uniadmission.core.types import Source, Step
+from uniadmission.database.connection import session
+from uniadmission.database.models import ChatMessage, ChatSession
+
+TITLE_LENGTH = 50
+
+
+async def create_session(user_id: str, question: str) -> str:
+    async with session() as db:
+        chat = ChatSession(user_id=user_id, title=question[:TITLE_LENGTH])
+        db.add(chat)
+        await db.flush()
+        return chat.id
+
+
+async def get_session(session_id: str, user_id: str) -> ChatSession | None:
+    async with session() as db:
+        return await db.scalar(
+            select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id))
+
+
+async def list_sessions(user_id: str) -> list[ChatSession]:
+    """Mới nhất trước. Bỏ qua phiên chưa có tin nhắn (model lỗi ngay ở câu hỏi đầu tiên)."""
+    async with session() as db:
+        return list(await db.scalars(
+            select(ChatSession)
+            .where(ChatSession.user_id == user_id, exists().where(ChatMessage.session_id == ChatSession.id))
+            .order_by(ChatSession.updated_at.desc())
+        ))
+
+
+async def list_messages(session_id: str, last: int | None = None) -> list[ChatMessage]:
+    """Tin nhắn theo thứ tự thời gian, có thể chỉ lấy `last` tin gần nhất."""
+    query = select(ChatMessage).where(ChatMessage.session_id == session_id)
+    async with session() as db:
+        rows = await db.scalars(query.order_by(ChatMessage.created_at.desc()).limit(last))
+        return list(rows)[::-1]
+
+
+async def add_exchange(
+    session_id: str, question: str, answer: str, model_id: str,
+    sources: list[Source], steps: list[Step], asked_at: datetime,
+) -> None:
+    """Lưu một cặp câu hỏi và câu trả lời."""
+    answered_at = datetime.now(timezone.utc)
+    common = {"session_id": session_id, "model_id": model_id}
+    async with session() as db:
+        db.add_all([
+            ChatMessage(role="user", text=question, created_at=asked_at, **common),
+            ChatMessage(role="bot", text=answer, sources=sources, steps=steps, created_at=answered_at, **common),
+        ])
+        await db.execute(update(ChatSession).where(ChatSession.id == session_id).values(updated_at=answered_at))
+
+
+async def delete_session(session_id: str, user_id: str) -> bool:
+    async with session() as db:
+        result = await db.execute(
+            delete(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id))
+        return result.rowcount > 0

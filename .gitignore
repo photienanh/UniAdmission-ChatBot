@@ -1,0 +1,22 @@
+# Môi trường và bí mật
+.env
+*.env
+*.pem
+.venv/
+
+# Python
+__pycache__/
+.pytest_cache/
+
+# Dữ liệu cục bộ
+*.db
+*.db-journal
+data/
+
+# File riêng, không đưa lên GitHub
+FLOW.md
+update_ec2/
+app/
+finetune/data/
+finetune/test.ipynb
+kaggle/kaggle_deploy.py

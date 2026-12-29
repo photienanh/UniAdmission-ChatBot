@@ -1,0 +1,340 @@
+"""Các tool tra cứu kho dữ liệu về các trường trong PostgreSQL."""
+
+from datetime import date
+from typing import Literal
+
+from pydantic import Field
+
+from uniadmission.core.types import Source
+from uniadmission.database.models import TuitionFee, University
+from uniadmission.database.repositories import universities as repo
+from uniadmission.rag.search import search
+from uniadmission.tools.base import RunContext, Tool, ToolError
+from uniadmission.tools.provinces import current_province
+from uniadmission.tools.schools import resolve_school
+
+Section = Literal["thong_tin_chung", "hoc_phi", "diem_chuan", "tuyen_sinh"]
+SECTION_TITLES: dict[str, str] = {
+    "thong_tin_chung": "Thông tin chung",
+    "hoc_phi": "Học phí",
+    "diem_chuan": "Điểm chuẩn",
+    "tuyen_sinh": "Thông tin tuyển sinh",
+}
+TOPICS = {**{key: title.lower() for key, title in SECTION_TITLES.items()}, "nganh_dao_tao": "ngành đào tạo"}
+SECTION_HELP = (
+    "thong_tin_chung: địa chỉ, liên hệ; hoc_phi: học phí; diem_chuan: các ngành và điểm chuẩn mọi phương thức; "
+    "tuyen_sinh: phương thức, hồ sơ, đối tượng, chỉ tiêu")
+
+# Các ngày này cho agent biết dữ liệu cũ đến đâu; sửa lại mỗi khi crawl.
+DATA_URL = "https://hoctap.coccoc.com/tim-truong-dh-cd"
+DATA_DATE = date(2025, 8, 1)  # universities.json: các trường ở Hà Nội, điểm chuẩn tới 2025
+SCORES_URL = "https://diemthi.tuyensinh247.com/diem-chuan.html"
+TUITION_URL = "https://diemthi.tuyensinh247.com/hoc-phi-dh.html"
+SCORES_DATE = date(2026, 12, 29)  # scores.json và admissions.json: các trường cả nước
+LATEST_SCORE_YEAR = 2026
+
+# Tên phương thức trên trang nguồn
+METHODS: dict[str, str] = {
+    "thpt": "Điểm thi THPT",
+    "hoc_ba": "Điểm học bạ",
+    "hsa": "Điểm ĐGNL HSA",
+    "tsa": "Điểm ĐGTD TSA",
+    "vact": "Điểm ĐGNL V-ACT",
+    "spt": "Điểm ĐGNL SPT",
+    "vsat": "Điểm Đánh giá đầu vào V-SAT",
+    "hsca": "Điểm ĐGNL H-SCA",
+    "qda": "Điểm ĐGNL QDA",
+    "ccqt": "Chứng chỉ quốc tế",
+    "ket_hop": "Điểm xét tuyển kết hợp",
+}
+MAX_RESULTS = 25
+MAX_SCHOOLS = 15
+MAX_SAME_NAME = 3  # Một tên khớp nhiều trường hơn thì agent phải nói rõ trường nào
+MAX_SCHOOLS_WITH_HISTORY = 2  # Nhiều trường hơn thì chỉ đưa số liệu mới nhất cho đỡ dài
+MAX_LOOKUP_CHARS = 36_000  # Chia đều cho các mục, để mục dài không đẩy mất trường đứng sau
+MAX_SCORE_ROWS = 50
+MAX_30_SCALE = 30
+
+# Quy học phí ra mỗi năm. 34 tín chỉ là mức trung bình của các trường ghi cả giá tín chỉ lẫn học phí cả năm
+UNITS_PER_YEAR: dict[str, float] = {"năm": 1, "học kỳ": 2, "tháng": 10, "tín chỉ": 34, "khoá": 1 / 4}
+MILLION = 1_000_000
+MAX_TUITION_ROWS = 60
+MAX_PROGRAMS_PER_ROW = 6
+
+
+def _age(year: int | None, collected: date) -> str:
+    return f"số liệu năm {year}" if year else f"nguồn không ghi năm, thu thập {collected:%m/%Y}"
+
+
+def _source(title: str, text: str, url: str) -> Source:
+    description = text[:200] + "..." if len(text) > 200 else text
+    return {"url": url, "title": title, "description": description, "text": text}
+
+
+def _as_text(sources: list[Source]) -> str:
+    return "\n\n---\n\n".join(f"## {s['title']}\n{s['text']}" for s in sources)
+
+
+async def _resolve(name: str) -> list[University]:
+    found = resolve_school(name, await repo.list_universities())
+    if not found:
+        raise ToolError(
+            f"Kho dữ liệu không có trường '{name}'. "
+            "Thử tên đầy đủ hoặc tên viết tắt khác, nếu vẫn không có thì tìm trên web.")
+    if len(found) > MAX_SAME_NAME:
+        raise ToolError(f"Có {len(found)} trường tên '{name}': {'; '.join(s.name for s in found)}. "
+                        "Hãy gọi lại với tên đầy đủ của trường cần tìm.")
+    return found
+
+
+def _provinces(names: list[str]) -> list[str]:
+    found = {name: current_province(name) for name in names}
+    if unknown := [name for name, province in found.items() if province is None]:
+        raise ToolError(f"Không có tỉnh, thành phố '{', '.join(unknown)}'. Vùng miền thì liệt kê từng tỉnh.")
+    return list(dict.fromkeys(found.values()))
+
+
+def _place(school: University) -> str:
+    return ", ".join(school.provinces) or "-"
+
+
+def _shorten(items: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+    """Cắt bớt các mục dài nhất để tổng không quá MAX_LOOKUP_CHARS; phần mục ngắn không dùng hết thì chia lại."""
+    left, limit = MAX_LOOKUP_CHARS, MAX_LOOKUP_CHARS
+    for number, length in enumerate(sorted(len(content) for _, content, _ in items)):
+        limit = left // (len(items) - number)
+        if length > limit:
+            break
+        left -= length
+    return [(title, content if len(content) <= limit else
+             f"{content[:limit].rsplit(chr(10), 1)[0]}\n(Còn nữa, đã cắt bớt; xem đủ tại {url})", url)
+            for title, content, url in items]
+
+
+PROVINCES = Field([], max_length=34, description=(
+    "Chỉ xét trường ở các tỉnh, thành phố này, tên cũ hay mới đều được. Người dùng nêu nơi học thì phải điền; "
+    "vùng miền thì liệt kê các tỉnh. Bỏ trống để xét cả nước"))
+
+
+class lookup_universities(Tool):
+    """Xem trọn từng mục thông tin của một hoặc nhiều trường đại học trên cả nước, cao đẳng ở Hà Nội."""
+
+    schools: list[str] = Field(
+        min_length=1, max_length=MAX_SCHOOLS, description="Tên hoặc tên viết tắt của từng trường, ví dụ UET")
+    sections: list[Section] = Field(min_length=1, description=SECTION_HELP)
+
+    @property
+    def label(self) -> str:
+        return f"Xem {', '.join(SECTION_TITLES[s].lower() for s in self.sections)} của {', '.join(self.schools)}"
+
+    async def run(self, ctx: RunContext) -> str:
+        schools, notes = {}, []
+        for name in self.schools:
+            try:
+                schools.update({s.id: s for s in await _resolve(name)})
+            except ToolError as exc:
+                notes.append(str(exc))
+        if not schools:
+            raise ToolError("\n".join(notes))
+
+        found, missing = [], []
+        for school in schools.values():
+            for section in dict.fromkeys(self.sections):
+                title = f"{SECTION_TITLES[section]} - {school.name}"
+                versions = await repo.get_sections(school.id, section)
+                up_to_date = section in ("hoc_phi", "tuyen_sinh") and versions and (versions[0].year or 0) >= LATEST_SCORE_YEAR
+                if len(schools) > MAX_SCHOOLS_WITH_HISTORY or up_to_date:
+                    versions = versions[:1]
+                found += [(f"{title} ({_age(v.year, v.collected)})", v.content, v.url) for v in versions]
+                if not versions:
+                    missing.append(title)
+        found = [_source(*item) for item in _shorten(found)]
+        ctx.add_sources(found)
+        notes += [f"Kho dữ liệu không có: {title}." for title in missing]
+        return "\n\n".join(filter(None, [_as_text(found), *notes]))
+
+
+class find_majors(Tool):
+    """Lọc và so sánh điểm chuẩn từng ngành giữa các trường trên cả nước, xếp từ điểm cao xuống thấp.
+
+    Dùng cho câu hỏi như "trường nào có ngành X", "26 điểm khối A00 học được ngành X ở đâu".
+    """
+
+    majors: list[str] = Field([], max_length=8, description=(
+        "Các cụm từ có trong tên ngành, khớp một trong số đó là được. Nên kèm tên gọi khác, "
+        "ví dụ ngành AI: ['trí tuệ nhân tạo', 'AI']; học bác sĩ: ['y khoa', 'y học cổ truyền', 'răng hàm mặt']"))
+    subjects: str = Field("", description="Mã một tổ hợp môn, ví dụ A00")
+    school: str = Field("", description="Tên một trường, bỏ trống để xét mọi trường")
+    provinces: list[str] = PROVINCES
+    method: Literal["thpt", "hoc_ba", "hsa", "tsa", "vact", "spt", "vsat", "hsca", "qda", "ccqt", "ket_hop"] = Field("thpt", description=(
+        "Phương thức xét tuyển: thpt (thang 30, một số ngành thang 40), hoc_ba, hsa (ĐGNL ĐHQGHN, thang 150), "
+        "tsa (ĐGTD Bách khoa Hà Nội, thang 100), vact (ĐGNL ĐHQG TP.HCM, thang 1200), spt (ĐGNL Sư phạm Hà Nội), "
+        "vsat (đánh giá đầu vào V-SAT), hsca (ĐGNL Sư phạm TP.HCM), qda (ĐGNL Bộ Quốc phòng), ccqt (SAT, ACT, IELTS...), ket_hop. "
+        "Trước 2026 chỉ có thpt"))
+    year: int | None = Field(None, ge=2020, le=LATEST_SCORE_YEAR, description="Bỏ trống để lấy năm mới nhất của từng trường")
+    min_score: float | None = None
+    max_score: float | None = Field(None, description="Điểm chuẩn cao nhất, ví dụ điểm thi của thí sinh")
+
+    @property
+    def label(self) -> str:
+        parts = [f"Lọc điểm chuẩn {self.year or 'mới nhất'}"]
+        if self.method != "thpt":
+            parts.append(f"({METHODS[self.method].removeprefix('Điểm ')})")
+        if self.majors:
+            parts.append(f"ngành {', '.join(self.majors)}")
+        if self.subjects:
+            parts.append(f"tổ hợp {self.subjects}")
+        if self.school:
+            parts.append(f"của {self.school}")
+        if self.provinces:
+            parts.append(f"ở {', '.join(self.provinces)}")
+        if self.min_score is not None:
+            parts.append(f"từ {self.min_score:g}")
+        if self.max_score is not None:
+            parts.append(f"đến {self.max_score:g}")
+        return " ".join(parts)
+
+    async def run(self, ctx: RunContext) -> str:
+        bounds = [b for b in (self.min_score, self.max_score) if b is not None]
+        if not (self.majors or self.subjects or self.school or bounds):
+            raise ToolError("Cần ít nhất tên ngành, tổ hợp môn, tên trường hoặc khoảng điểm.")
+        max_score = self.max_score
+        if self.method == "thpt" and max_score is None and bounds and self.min_score <= MAX_30_SCALE:
+            max_score = MAX_30_SCALE  # Trên 30 là ngành tính theo thang 40, không so sánh được
+        schools = [s.id for s in await _resolve(self.school)] if self.school else None
+        rows = await repo.find_scores(
+            self.year, METHODS[self.method], self.majors, self.subjects, schools, self.min_score, max_score,
+            _provinces(self.provinces))
+        if not rows:
+            return (f"Không có ngành nào khớp trong điểm chuẩn {self.year or 'mới nhất'}. Có thể thử tên gọi khác, "
+                    "phương thức khác, năm khác, hoặc search_universities với mục nganh_dao_tao.")
+        table = "\n".join([
+            "| Trường | Viết tắt | Tỉnh thành | Ngành | Tổ hợp môn | Năm | Điểm chuẩn | Ghi chú |", "|-|-|-|-|-|-|-|-|",
+            *(f"| {school.name} | {school.acronym or '-'} | {_place(school)} | {r.major} | {r.subjects} | {r.year} | {r.score:g} | {r.note} |"
+              for school, r in rows[:MAX_SCORE_ROWS])])
+        has_latest = rows[0][1].year == LATEST_SCORE_YEAR
+        ctx.add_sources([_source(self.label, table, SCORES_URL if has_latest else DATA_URL)])
+        more = f"\n\nCòn {len(rows) - MAX_SCORE_ROWS} dòng khác, hãy lọc hẹp hơn nếu cần." \
+            if len(rows) > MAX_SCORE_ROWS else ""
+        return f"{METHODS[self.method]}:\n\n{table}{more}"
+
+
+class find_tuition(Tool):
+    """Lọc và so sánh học phí giữa các trường trên cả nước, xếp từ thấp đến cao.
+
+    Dùng cho câu hỏi như "trường nào học phí dưới 20 triệu", "ngành X học ở đâu rẻ nhất", "trường nào miễn học phí".
+    """
+
+    majors: list[str] = Field([], max_length=8, description=(
+        "Các cụm từ có trong tên ngành, khớp một trong số đó là được, nên kèm tên gọi khác. Bỏ trống để xét mọi ngành"))
+    school: str = Field("", description="Tên một trường, bỏ trống để xét mọi trường")
+    provinces: list[str] = PROVINCES
+    min_fee: float | None = Field(None, ge=0, le=1000, description="Triệu đồng mỗi NĂM; 5 triệu mỗi tháng là 50")
+    max_fee: float | None = Field(None, ge=0, le=1000, description=(
+        "Triệu đồng mỗi NĂM; 1 triệu mỗi tháng là 10. Đặt 0 để tìm nơi miễn học phí"))
+
+    @property
+    def label(self) -> str:
+        parts = ["Lọc học phí"]
+        if self.majors:
+            parts.append(f"ngành {', '.join(self.majors)}")
+        if self.school:
+            parts.append(f"của {self.school}")
+        if self.provinces:
+            parts.append(f"ở {', '.join(self.provinces)}")
+        if self.max_fee == 0:
+            return " ".join([*parts, "được miễn"])
+        if self.min_fee is not None:
+            parts.append(f"từ {self.min_fee:g}")
+        if self.max_fee is not None:
+            parts.append(f"đến {self.max_fee:g}")
+        if self.min_fee is not None or self.max_fee is not None:
+            parts.append("triệu/năm")
+        return " ".join(parts)
+
+    async def run(self, ctx: RunContext) -> str:
+        if not (self.majors or self.school) and self.min_fee is None and self.max_fee is None:
+            raise ToolError("Cần ít nhất tên ngành, tên trường hoặc khoảng học phí.")
+        schools = [s.id for s in await _resolve(self.school)] if self.school else None
+        today = date.today()
+        rows = await repo.find_tuition(
+            today.year if today.month >= 8 else today.year - 1, self.majors, schools,
+            *(None if fee is None else round(fee * MILLION) for fee in (self.min_fee, self.max_fee)),
+            _provinces(self.provinces))
+        if not rows:
+            return ("Không có mức học phí nào khớp. Nhiều trường không ghi con số cụ thể: có thể xem mục hoc_phi "
+                    "bằng lookup_universities hoặc tìm trên web.")
+        # Các ngành cùng trường, cùng mức thu nằm chung một dòng
+        groups: dict[tuple, list[str]] = {}
+        for school, r in rows:
+            year = f"{r.year}-{r.year + 1}" if r.year else "nguồn không ghi"
+            key = (school.name, school.acronym or "-", _place(school), _fee(r), _fee_per_year(r), year, r.note)
+            groups.setdefault(key, []).append(r.program)
+        table = "\n".join([
+            "| Trường | Viết tắt | Tỉnh thành | Ngành, chương trình | Mức thu | Quy ra mỗi năm | Năm học | Ghi chú |", "|-|-|-|-|-|-|-|-|",
+            *(f"| {name} | {acronym} | {place} | {_programs(programs)} | {' | '.join(others)} |"
+              for (name, acronym, place, *others), programs in list(groups.items())[:MAX_TUITION_ROWS])])
+        latest = any(r.year and r.year > DATA_DATE.year for _, r in rows)
+        ctx.add_sources([_source(self.label, table, TUITION_URL if latest else DATA_URL)])
+        more = f"\n\nCòn {len(groups) - MAX_TUITION_ROWS} dòng khác có mức cao hơn, đặt min_fee để xem tiếp." \
+            if len(groups) > MAX_TUITION_ROWS else ""
+        return ("Dấu ≈ là ước tính theo 10 tháng, 2 học kỳ hoặc 34 tín chỉ mỗi năm, khoá 4 năm. "
+                f"Dòng ghi năm học trước {LATEST_SCORE_YEAR}-{LATEST_SCORE_YEAR + 1} là mức cũ, trường có thể đã tăng; "
+                "mức mới do trang tổng hợp quy ra mỗi năm, có trường chỉ là mức trung bình, nên khuyên người dùng xem lại ở trang của trường. "
+                "Dòng ghi theo khối, hệ hoặc 'Mọi ngành' là mức chung, phải xem có đúng với ngành đang hỏi không. "
+                f"Bảng chưa có các trường không công bố con số.\n\n{table}{more}")
+
+
+def _range(low: float, high: float, form: str) -> str:
+    return " - ".join(dict.fromkeys(format(value, form) for value in (low, high)))
+
+
+def _programs(names: list[str]) -> str:
+    names = list(dict.fromkeys(names))
+    more = len(names) - MAX_PROGRAMS_PER_ROW
+    return "; ".join(names[:MAX_PROGRAMS_PER_ROW]) + (f" và {more} ngành khác" if more > 0 else "")
+
+
+def _fee(row: TuitionFee) -> str:
+    if row.max_fee == 0:
+        return "Miễn học phí"
+    return f"{_range(row.min_fee, row.max_fee, ',').replace(',', '.')} đ/{row.unit}"
+
+
+def _fee_per_year(row: TuitionFee) -> str:
+    amount = _range(round(row.min_per_year / MILLION, 1), round(row.max_per_year / MILLION, 1), "g").replace(".", ",")
+    return f"{'≈ ' if row.estimated else ''}{amount} triệu"
+
+
+class search_universities(Tool):
+    """Tìm các trường trên cả nước có thông tin khớp với một ý, khi chưa biết trường nào.
+
+    Trả về mỗi trường một đoạn khớp nhất, xếp theo độ liên quan. Phải đọc từng đoạn để loại trường không đúng ý.
+    """
+
+    queries: list[str] = Field(min_length=1, max_length=5, description=(
+        "2-5 cách diễn đạt khác nhau của cùng một ý, đúng từ ngữ trang tuyển sinh hay dùng, mỗi cách 1-6 từ, "
+        "kèm từ đồng nghĩa, tên đầy đủ và viết tắt. Bỏ các từ chung như 'trường'. "
+        "Ví dụ 'học hết cấp 2' → ['tốt nghiệp THCS', 'trung học cơ sở', 'hệ trung cấp']"))
+    section: Literal["thong_tin_chung", "hoc_phi", "tuyen_sinh", "nganh_dao_tao"] = Field(description=(
+        "thong_tin_chung: địa chỉ, loại hình (Công lập, Dân lập, Tư thục); hoc_phi: chính sách học phí, lộ trình tăng, miễn giảm, "
+        "hỗ trợ (so số tiền thì dùng find_tuition); tuyen_sinh: phương thức, hồ sơ, "
+        "đối tượng, phạm vi; nganh_dao_tao: tên các ngành"))
+    provinces: list[str] = PROVINCES
+
+    @property
+    def label(self) -> str:
+        place = f" ở {', '.join(self.provinces)}" if self.provinces else ""
+        return f"Tìm “{self.queries[0]}” trong {TOPICS[self.section]} của các trường{place}"
+
+    async def run(self, ctx: RunContext) -> str:
+        rows = await search(self.queries, self.section, MAX_RESULTS, _provinces(self.provinces))
+        if not rows:
+            return "Kho dữ liệu không có thông tin này."
+        found = "\n\n".join(
+            f"### {row.name} - {', '.join(row.provinces) or 'không rõ tỉnh'} ({_age(row.year, row.collected)})\n{row.label}: {row.content}" for row in rows)
+        ctx.add_sources([_source(self.label, found, DATA_URL)])
+        return f"{len(rows)} trường khớp nhất, có thể còn trường khác:\n\n{found}"
+
+
+UNIVERSITY_TOOLS: tuple[type[Tool], ...] = (lookup_universities, find_majors, find_tuition, search_universities)

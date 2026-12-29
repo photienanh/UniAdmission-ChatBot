@@ -1,0 +1,39 @@
+"""Các trang HTML."""
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from uniadmission.api.deps import NO_CACHE, CurrentUser, current_user
+from uniadmission.core.config import PACKAGE_DIR
+
+router = APIRouter(default_response_class=HTMLResponse, include_in_schema=False)
+templates = Jinja2Templates(PACKAGE_DIR / "web" / "templates")
+
+
+def _page(request: Request, name: str, **context) -> HTMLResponse:
+    return templates.TemplateResponse(request, name, context, headers=NO_CACHE)
+
+
+@router.get("/login", name="login")
+async def login(request: Request):
+    return _page(request, "login.html")
+
+
+@router.get("/register", name="register")
+async def register(request: Request):
+    return _page(request, "register.html")
+
+
+@router.get("/delete_account", name="delete_account")
+async def delete_account(request: Request, user: CurrentUser):
+    return _page(request, "delete_account.html")
+
+
+@router.get("/", name="index")
+async def index(request: Request):
+    try:
+        user = await current_user(request)
+    except HTTPException:
+        return RedirectResponse("/login")
+    return _page(request, "index.html", current_user=user)

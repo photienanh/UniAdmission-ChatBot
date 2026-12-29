@@ -1,0 +1,19 @@
+// Mọi dữ liệu từ server/web/model phải đi qua các hàm này trước khi gán vào innerHTML
+
+export function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+}
+
+export function renderMarkdown(text) {
+    // Không tải được thư viện từ CDN thì hiển thị text thường, không hiển thị HTML chưa lọc
+    if (typeof marked === 'undefined' || typeof DOMPurify === 'undefined') {
+        return escapeHtml(text).replace(/\n/g, '<br>');
+    }
+    return DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true }));
+}
+
+export function safeUrl(url) {
+    return /^https?:\/\//i.test(url ?? '') ? url : '#';
+}

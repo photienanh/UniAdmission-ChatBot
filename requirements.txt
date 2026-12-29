@@ -1,0 +1,34 @@
+# Đã test với Python 3.14. Cần Python 3.12 trở lên.
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# Web
+fastapi==0.169.1
+uvicorn==0.58.0
+Jinja2==3.1.6
+email-validator==2.4.0
+pydantic-settings==2.16.4
+
+# Database và xác thực
+SQLAlchemy[asyncio]==2.1.10
+psycopg[binary]==3.3.11
+pgvector==0.5.1
+PyJWT==2.15.1
+Werkzeug==3.1.9
+
+# LLM
+langchain-openai==1.8.11
+
+# Đóng gói tool cho ứng dụng ngoài
+mcp==2.4.1
+
+# Tìm kiếm và trích xuất web
+httpx==0.29.0
+trafilatura==2.4.0
+
+# Embedding chạy trên CPU
+torch==2.16.0+cpu
+sentence-transformers==6.3.0
+
+# Test
+pytest==9.2.0
+pytest-asyncio==1.5.0
