@@ -15,9 +15,7 @@ data/
 
 # File riêng, không đưa lên GitHub
 FLOW.md
-update_ec2/
 app/
 finetune/data/
 finetune/test.ipynb
 finetune/*.zip
-kaggle/kaggle_deploy.py
