@@ -219,6 +219,8 @@ Swagger tại `http://localhost:8000/docs`. Các endpoint chat cần cookie đă
 |---|---|
 | `GET /models` | Các model gọi bằng API key trong `.env` |
 | `GET /model-servers` · `POST /model-servers` · `DELETE /model-servers/{id}` | Máy chủ mô hình của người dùng: trạng thái, kết nối, gỡ |
+| `GET /` | Trang giới thiệu, không cần đăng nhập |
+| `GET /chat` | Trang chat |
 | `POST /chat` | Hỏi agent, trả về luồng sự kiện NDJSON |
 | `GET /sessions` · `GET /session/{id}/messages` · `DELETE /session/{id}` | Lịch sử |
 

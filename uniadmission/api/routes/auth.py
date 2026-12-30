@@ -30,14 +30,14 @@ async def login(data: LoginRequest):
     user = await users.get_user(data.username)
     if user is None or not await asyncio.to_thread(verify_password, user.password_hash, data.password):
         return reply(False, "Tên đăng nhập hoặc mật khẩu không đúng", status_code=401)
-    return _sign_in(reply(True, "Đăng nhập thành công", "/"), user.username)
+    return _sign_in(reply(True, "Đăng nhập thành công", "/chat"), user.username)
 
 
 @router.post("/register")
 async def register(data: RegisterRequest):
     if not await users.create_user(data.username, data.email, data.full_name, data.password):
         return reply(False, "Tên người dùng hoặc email đã tồn tại", status_code=409)
-    return _sign_in(reply(True, "Đăng ký thành công", "/"), data.username)
+    return _sign_in(reply(True, "Đăng ký thành công", "/chat"), data.username)
 
 
 @router.post("/logout")

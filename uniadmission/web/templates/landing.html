@@ -1,0 +1,207 @@
+{# Trang giới thiệu, có kiểu riêng nên không kế thừa base.html #}
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>UniAdmission - Tư vấn tuyển sinh đại học</title>
+    <meta name="description" content="Hỏi điểm chuẩn, học phí, ngành học và thông tin tuyển sinh đại học bằng tiếng Việt, câu trả lời kèm nguồn.">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='img/logo.svg') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/landing.css') }}">
+    <script>document.documentElement.classList.add('js')</script>
+    <script type="module" src="{{ url_for('static', path='js/landing.js') }}"></script>
+</head>
+<body>
+<header class="nav" id="nav">
+    <div class="wrap">
+        <a class="brand" href="#top"><img src="{{ url_for('static', path='img/logo.svg') }}" alt="">UniAdmission</a>
+        <nav id="links" aria-label="Các phần của trang">
+            <span class="glider" id="glider" aria-hidden="true"></span>
+            <a href="#vai-tro">Dùng để làm gì</a>
+            <a href="#tra-cuu">Cách tra cứu</a>
+            <a href="#du-lieu">Dữ liệu</a>
+            <a href="#hoi-dap">Hỏi đáp</a>
+        </nav>
+        {% if current_user %}
+        <a class="button glass" href="{{ url_for('chat') }}">Vào chat</a>
+        {% else %}
+        <a class="button glass" href="{{ url_for('login') }}">Đăng nhập</a>
+        {% endif %}
+        <button class="menu-toggle" id="menu" aria-label="Mở menu" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6.500h14"/><path d="M3 13.500h14"/></svg></button>
+    </div>
+</header>
+
+<main id="top">
+    <section class="hero">
+        <div class="dots" id="dots"></div>
+        <div class="wrap">
+            <div id="pitch">
+                <h1>
+                    <span class="line">Chọn trường đại học,</span>
+                    <span class="line">bắt đầu từ</span>
+                    <span class="line"><span class="pill" id="pill"><span>điểm chuẩn</span></span></span>
+                </h1>
+                <p class="lead">Hỏi bằng tiếng Việt như nhắn tin. UniAdmission tra điểm chuẩn, học phí, thông tin tuyển sinh rồi trả lời kèm nguồn để bạn kiểm tra lại.</p>
+                <div class="actions">
+                    <a class="button white" href="{{ url_for('chat') }}">Đặt câu hỏi
+                        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5"/></svg></a>
+                    <a class="button glass" href="#vai-tro">Xem ví dụ</a>
+                </div>
+            </div>
+            <div class="stage">
+                <img class="mascot" src="{{ url_for('static', path='img/owl-wave.webp') }}" alt="Cú mèo đội mũ cử nhân đang vẫy cánh">
+                <div class="float three" data-depth="26" aria-hidden="true"><div>A00 hay D01?</div></div>
+                <div class="float one" data-depth="42" aria-hidden="true"><div><b>26.26</b>AI, UET</div></div>
+                <div class="float two" data-depth="18" aria-hidden="true"><div>Số liệu năm 2026, có nguồn</div></div>
+                <div class="window" role="group" aria-label="Minh hoạ khung chat">
+                    <aside>
+                        <button class="new-chat" id="new-chat">+ Đoạn chat mới</button>
+                        <p>Gần đây</p>
+                        <ul id="sessions"></ul>
+                    </aside>
+                    <div class="chat" id="hero-chat"></div>
+                </div>
+                <div class="player" id="player"></div>
+            </div>
+        </div>
+    </section>
+
+    <section class="wrap roles" id="vai-tro">
+        <div class="head">
+            <h2>Bạn đang cần gì cho mùa tuyển sinh?</h2>
+            <p>Chọn vai trò và một việc để xem UniAdmission trả lời.</p>
+        </div>
+        <div class="grid">
+            <div class="screen"><div class="chat" id="role-chat"></div></div>
+            <div>
+                <div id="roles"></div>
+                <p class="note">Hội thoại minh hoạ. Điểm chuẩn và học phí trong ví dụ lấy từ dữ liệu của UniAdmission.</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="wrap section">
+        <div class="head"><h2>Câu trả lời bạn kiểm tra lại được</h2></div>
+        <div class="cards">
+            <article class="card">
+                <div class="art a" aria-hidden="true">
+                    <div class="sheet">Ngành Trí tuệ nhân tạo của UET lấy <mark>26.26 điểm</mark> theo điểm thi THPT năm 2026.</div>
+                    <div class="link"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6.5 9.5l3-3M7 4.5l1-1a3.2 3.2 0 014.5 4.5l-1 1M9 11.500l-1 1A3.200 3.200 0 013.500 8l1-1"/></svg>diemthi.tuyensinh247.com</div>
+                    <div class="page"><small>Trang nguồn, năm 2026</small><ul><li>Kỹ thuật Robot <b>26.05</b></li><li>Trí tuệ nhân tạo <b>26.26</b></li><li>Hệ thống thông tin <b>25.85</b></li></ul></div>
+                    <svg class="cursor" viewBox="0 0 24 24"><path d="M4 2l15 11-7 1-3.500 7z" fill="#14181f" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                </div>
+                <h3>Mở được nguồn gốc</h3>
+                <p>Trang đã dùng để trả lời được gắn ngay bên dưới. Bấm vào là đọc được bản gốc.</p>
+            </article>
+            <article class="card">
+                <div class="art b" aria-hidden="true">
+                    <div class="drum">Số liệu năm <div><span>2024</span><span>2025</span><span>2026</span></div></div>
+                    <ul class="years">
+                        <li>Điểm chuẩn <span>2026</span></li>
+                        <li>Học phí <span>2026-2027</span></li>
+                    </ul>
+                </div>
+                <h3>Số liệu luôn kèm năm</h3>
+                <p>Bạn biết con số thuộc năm nào. Số liệu đã cũ thì trợ lý tìm thêm trên web.</p>
+            </article>
+            <article class="card">
+                <div class="art c" aria-hidden="true">
+                    <div class="ask you">Em được 25 điểm, học trường nào?</div>
+                    <div class="ask">Em xét tổ hợp nào?</div>
+                    <ul class="opts"><li>A00</li><li>D01</li><li>B00</li></ul>
+                    <div class="ask you reply">Em xét D01 ạ</div>
+                    <svg class="cursor" viewBox="0 0 24 24"><path d="M4 2l15 11-7 1-3.500 7z" fill="#14181f" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                </div>
+                <h3>Thiếu thông tin thì hỏi lại</h3>
+                <p>Chỉ có điểm thì chưa đủ để chọn trường. Trợ lý hỏi thêm tổ hợp, ngành thay vì đoán bừa.</p>
+            </article>
+        </div>
+    </section>
+
+    <section class="story" id="story">
+        <div class="pin">
+            <div class="glow"></div>
+            <div class="ring"></div>
+            <h2 id="mess">Mỗi trường một trang,<br>mỗi nơi một con số</h2>
+            <h2 id="tidy">Gom về một bảng,<br>nhìn là so được</h2>
+            <div id="papers" aria-hidden="true"></div>
+            <div class="result" id="result"></div>
+            <div class="owl sad" id="owl"><img src="{{ url_for('static', path='img/owl-cheer.webp') }}" alt=""><img src="{{ url_for('static', path='img/owl-sleepy.webp') }}" alt=""></div>
+        </div>
+    </section>
+
+    <section class="wrap section" id="tra-cuu">
+        <div class="head">
+            <h2>Từ câu hỏi đến câu trả lời có nguồn</h2>
+            <p>Bốn việc trợ lý làm sau khi bạn bấm gửi.</p>
+        </div>
+        <ol class="stack" id="stack">
+            <li><div class="step s1">
+                <div><h3>Hiểu câu hỏi</h3><p>Nhận ra ngành, trường và năm bạn đang hỏi. Thiếu ý quan trọng thì hỏi lại.</p></div>
+                <div class="demo" aria-hidden="true"><div class="parse">Điểm chuẩn ngành <span data-tag="Ngành" style="--d:0s">AI</span> ở <span data-tag="Trường" style="--d:.7s">UET</span> năm <span data-tag="Năm" style="--d:1.4s">2026</span> là bao nhiêu?</div></div>
+            </div></li>
+            <li><div class="step s2">
+                <div><h3>Tra nhiều nơi cùng lúc</h3><p>Điểm chuẩn, học phí, ngành học và thông tin tuyển sinh được tra trong cùng một lượt.</p></div>
+                <div class="demo" aria-hidden="true"><svg class="map" id="map" viewBox="0 0 560 340"></svg></div>
+            </div></li>
+            <li><div class="step s3">
+                <div><h3>Tìm thêm trên web</h3><p>Khi kho dữ liệu chưa có hoặc đã cũ, trợ lý tìm và đọc trang phù hợp.</p></div>
+                <div class="demo" aria-hidden="true"><div class="browser"><p><span>học bổng cho tân sinh viên UET</span></p><ul>
+                    <li style="--d:0s"><b>Trang của trường</b><i></i><i></i></li>
+                    <li style="--d:1.2s"><b>Thông báo tuyển sinh</b><i></i><i></i></li>
+                    <li style="--d:2.4s"><b>Báo chí</b><i></i><i></i></li></ul></div></div>
+            </div></li>
+            <li><div class="step s4">
+                <div><h3>Trả lời kèm nguồn</h3><p>Gom kết quả lại, ghi rõ năm và gắn link để bạn mở xem.</p></div>
+                <div class="demo" aria-hidden="true"><div class="reply-demo" id="reply-demo"></div></div>
+            </div></li>
+        </ol>
+    </section>
+
+    <section class="wrap section data" id="du-lieu">
+        <h2>Dữ liệu tuyển sinh cả nước ở một chỗ</h2>
+        <p>Gồm các trường đại học trên cả nước, cùng cao đẳng và trung cấp ở Hà Nội. Lọc được theo tỉnh, ngành, tổ hợp và khoảng điểm.</p>
+        <ul class="facts">
+            <li class="lift"><strong data-count="382">382</strong>trường trong kho dữ liệu</li>
+            <li class="lift"><strong data-count="2026">2026</strong>là năm điểm chuẩn mới nhất</li>
+            <li class="lift"><strong data-count="122">122</strong>trường có học phí 2026-2027 theo từng ngành</li>
+        </ul>
+    </section>
+
+    <section class="section">
+        <div class="wrap head"><h2>Hỏi như đang nhắn tin</h2></div>
+        <div class="belt" id="belt"></div>
+    </section>
+
+    <section class="wrap section faq" id="hoi-dap">
+        <div class="panel">
+            <h2>Câu hỏi thường gặp</h2>
+            <div class="orbit" id="orbit" aria-hidden="true"></div>
+            <img id="peek" src="{{ url_for('static', path='img/owl-cheer.webp') }}" alt="">
+        </div>
+        <div id="faq"></div>
+    </section>
+
+    <section class="wrap section">
+        <div class="cta">
+            <div class="tiles" id="tiles" aria-hidden="true"></div>
+            <span class="chip" style="left:7%;top:16%;--n:1" aria-hidden="true">Điểm chuẩn</span>
+            <span class="chip" style="right:8%;top:22%;animation-delay:-1.4s" aria-hidden="true">Học phí</span>
+            <span class="chip" style="left:12%;bottom:18%;animation-delay:-2.2s" aria-hidden="true">Ngành học</span>
+            <span class="chip" style="right:9%;bottom:12%;animation-delay:-.8s" aria-hidden="true">Tổ hợp môn</span>
+            <h2>Còn phân vân trường nào?</h2>
+            <p>Kể điểm, tổ hợp và ngành bạn thích. Phần tra cứu để UniAdmission lo.</p>
+            <a class="button white" href="{{ url_for('chat') }}">Đặt câu hỏi đầu tiên</a>
+        </div>
+    </section>
+</main>
+
+<footer class="wrap">
+    <a class="brand" href="#top"><img src="{{ url_for('static', path='img/logo.svg') }}" alt="">UniAdmission</a>
+    <span>Câu trả lời do AI tạo. Hãy đối chiếu với trang của trường trước khi đăng ký nguyện vọng.</span>
+</footer>
+</body>
+</html>

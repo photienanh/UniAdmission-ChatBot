@@ -11,6 +11,7 @@
 <div class="layout" id="layout">
     <aside class="sidebar">
         <div class="sidebar-header">
+            <a class="brand" href="{{ url_for('landing') }}"><img src="{{ url_for('static', path='img/logo.svg') }}" alt=""> UniAdmission</a>
             <button class="new-chat" id="new-chat"><i class="fas fa-plus"></i> Đoạn chat mới</button>
         </div>
         <nav class="sessions" id="sessions"></nav>
@@ -35,6 +36,7 @@
             <div class="messages" id="messages"></div>
             {# CSS chỉ hiện khi #messages trống #}
             <section class="welcome">
+                <img src="{{ url_for('static', path='img/owl-wave.webp') }}" alt="" width="150" height="150">
                 <h2>UniAdmission Chatbot</h2>
                 <p>Xin chào! Tôi là UniAdmission Bot. Bạn có thể hỏi tôi bất kỳ thông tin gì về tuyển sinh đại học.</p>
                 <div class="examples" id="examples">
