@@ -10,6 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/theme.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', path='css/landing.css') }}">
     <script>document.documentElement.classList.add('js')</script>
     <script type="module" src="{{ url_for('static', path='js/landing.js') }}"></script>
@@ -17,7 +18,7 @@
 <body>
 <header class="nav" id="nav">
     <div class="wrap">
-        <a class="brand" href="#top"><img src="{{ url_for('static', path='img/logo.svg') }}" alt="">UniAdmission</a>
+        <a class="brand" href="#top"><img class="logo-mark" src="{{ url_for('static', path='img/logo.svg') }}" alt="">UniAdmission</a>
         <nav id="links" aria-label="Các phần của trang">
             <span class="glider" id="glider" aria-hidden="true"></span>
             <a href="#vai-tro">Dùng để làm gì</a>

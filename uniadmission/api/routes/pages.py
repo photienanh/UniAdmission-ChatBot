@@ -35,7 +35,7 @@ async def register(request: Request):
 
 @router.get("/delete_account", name="delete_account")
 async def delete_account(request: Request, user: CurrentUser):
-    return _page(request, "delete_account.html")
+    return _page(request, "delete_account.html", current_user=user)
 
 
 @router.get("/", name="landing")

@@ -1,8 +1,10 @@
 // Trang chat: nối thanh bên, danh sách mô hình và khung tin nhắn với nhau
 import { readEvents, renderSteps, Typewriter } from "/static/js/agent.js";
 import { request, send } from "/static/js/api.js";
+import { tell } from "/static/js/dialog.js";
 import { addMessage, addSources, clearMessages, followEnd, markEnded } from "/static/js/messages.js";
 import { setupModels } from "/static/js/models.js";
+import { setupPet } from "/static/js/pet.js";
 import { setupSessions } from "/static/js/sessions.js";
 
 const MAX_INPUT_HEIGHT = 200;
@@ -15,6 +17,7 @@ const input = document.getElementById('user-input');
 const sendButton = document.getElementById('send-button');
 const userMenu = document.getElementById('user-menu');
 
+const pet = setupPet();
 const models = setupModels(updateInput);
 const sessions = setupSessions(messages => {
     clearMessages();
@@ -93,6 +96,7 @@ async function ask(text, message) {
     const controller = new AbortController();
     message.addEventListener('stop', () => controller.abort());
     let result = null;
+    pet.react('waiting');
     try {
         const response = await send('/chat', {
             method: 'POST', body: { text, session_id: sessions.current(), model_id: models.selected().id },
@@ -115,7 +119,10 @@ async function ask(text, message) {
             }
         });
         if (!result) throw new Error('kết nối bị ngắt giữa chừng.');
-        if (result.type === 'error') typewriter.writeParagraph(result.message);
+        if (result.type === 'error') {
+            message.classList.add('failed');
+            typewriter.writeParagraph(result.message);
+        }
     } catch (error) {
         if (controller.signal.aborted) {
             result = { ended: 'stopped' };
@@ -123,6 +130,7 @@ async function ask(text, message) {
             await new Promise(resolve => setTimeout(resolve, SAVE_DELAY));
         } else {
             console.error(error);
+            message.classList.add('failed');
             typewriter.writeParagraph(`Xin lỗi, có lỗi xảy ra: ${error.message}`);
         }
     }
@@ -131,6 +139,7 @@ async function ask(text, message) {
     addSources(message, result?.sources);
     markEnded(message, result?.ended);
     message.classList.remove('pending');
+    pet.react(message.classList.contains('failed') ? 'failed' : 'done');
     updateInput();
     sessions.refresh();
 }
@@ -163,7 +172,7 @@ document.getElementById('logout').addEventListener('click', async () => {
         window.location.replace('/login');
     } catch {
         // Cookie là HttpOnly nên chỉ server xoá được: không giả vờ là đã đăng xuất
-        alert('Đăng xuất thất bại, vui lòng thử lại.');
+        tell('Đăng xuất thất bại, vui lòng thử lại.');
     }
 });
 

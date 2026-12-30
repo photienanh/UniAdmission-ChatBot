@@ -2,10 +2,11 @@
 {% block title %}Đăng nhập - {% endblock %}
 {% block endpoint %}/api/auth/login{% endblock %}
 
+{% block slogan %}Chọn trường tiếp thôi, mình đang chờ bạn{% endblock %}
+
 {% block header %}
-<a href="{{ url_for('landing') }}"><img src="{{ url_for('static', path='img/logo.svg') }}" alt="Về trang chủ" width="72" height="72"></a>
-<h1>UniAdmission Chatbot</h1>
-<p>Đăng nhập để tiếp tục</p>
+<h1>Đăng nhập</h1>
+<p>Vào lại các đoạn chat của bạn</p>
 {% endblock %}
 
 {% block form %}

@@ -1,6 +1,7 @@
 #version 300 es
 precision highp float;
-uniform vec2 res; uniform vec2 off; uniform int pose; uniform int AA; out vec4 o;
+// gaze: hướng nhìn của đầu và mắt, mỗi chiều từ -1 tới 1
+uniform vec2 res; uniform vec2 off; uniform int pose; uniform int AA; uniform vec2 gaze; out vec4 o;
 float h31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 float ns(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
@@ -10,7 +11,9 @@ float sm(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h
 float cone(vec3 p,vec3 a,vec3 b,float r1,float r2){vec3 q=p-a,d=b-a;float t=clamp(dot(q,d)/dot(d,d),0.,1.);return length(q-d*t)-mix(r1,r2,t);}
 float box(vec3 p,vec3 b,float r){vec3 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r;}
 float cyl(vec3 p,float r,float h,float k){vec2 d=abs(vec2(length(p.xz),p.y))-vec2(r,h)+k;return min(max(d.x,d.y),0.)+length(max(d,0.))-k;}
-vec3 headSpace(vec3 p){float t=pose==1?.16:pose==2?-.07:-.05;p.y-=.1;p.xy=R(t)*p.xy;p.y+=.1;return p;}
+vec3 headSpace(vec3 p){float t=pose==1||pose==6?.16:pose==2?-.07:pose==3?.03:-.05;p.y-=.1;p.xy=R(t)*p.xy;p.xz=R(-gaze.x*.52)*p.xz;p.yz=R(-gaze.y*.30)*p.yz;p.y+=.1;return p;}
+// Lông trên đầu quay theo đầu
+vec3 furSpace(vec3 p){vec3 h=headSpace(p);return h.y>.02?h:p;}
 float wing(vec3 p,float up){ // gốc cánh ở vai, trục -y hướng xuống
  float a=mix(.30,2.45,up);p.xy=R(a)*p.xy;
  float d=el(p-vec3(0,-.30,0),vec3(.17,.36,.15));
@@ -20,7 +23,17 @@ float wing(vec3 p,float up){ // gốc cánh ở vai, trục -y hướng xuống
  return d;}
 vec3 capSpace(vec3 h){h-=vec3(.03,1.0,.02);h.xy=R(-.10)*h.xy;h.yz=R(-.20)*h.yz;return h;}
 vec2 U(vec2 a,vec2 b){return a.x<b.x?a:b;}
-float wings(vec3 p){float upR=pose==1?0.:1.,upL=pose==2?1.:0.;
+// dáng 3: hai cánh che mắt, dáng 4: hai cánh ôm sách, dáng 5: hạ một cánh để nhìn trộm
+float arms(vec3 p){vec3 q=vec3(abs(p.x),p.yz),a=vec3(.50,-.08,.10);
+ vec3 b=vec3(.64,.10,.50),c=vec3(.23,.38,.80);
+ if(pose==4){b=vec3(.64,-.34,.42);c=vec3(.44,-.30,.74);}
+ if(pose>6){float y=pose==8?-.04:(pose==7)==(p.x<0.)?.14:-.20;b=vec3(.68,-.26,.38);c=vec3(.52,y,.64);} // dáng 7, 8, 9: tung hứng
+ if(pose==5&&p.x>0.){b=vec3(.66,-.16,.46);c=vec3(.38,-.10,.76);}
+ float d=sm(cone(q,a,b,.17,.15),cone(q,b,c,.15,.15),.10);
+ if(pose!=4)for(int i=0;i<3;i++)d=sm(d,cone(q,c,c+vec3(-.12+.115*float(i),.22-.03*abs(float(i)-1.),-.03),.12,.065),.05);
+ return d;}
+float wings(vec3 p){if(pose>2&&pose!=6)return arms(p);
+ float upR=pose==1||pose==6?0.:1.,upL=pose==2?1.:0.;
  return min(wing(vec3(p.x-.50,p.y+.02,p.z-.10),upR),wing(vec3(-p.x-.50,p.y+.02,p.z-.10),upL));}
 // lớp có lông: 1 = lông xanh, 2 = mặt kem
 vec2 fur(vec3 p){
@@ -35,7 +48,9 @@ vec2 fur(vec3 p){
  return U(vec2(d,1),vec2(disc,2));}
 vec2 solid(vec3 p){
  vec3 h=headSpace(p),s=vec3(abs(h.x),h.yz);vec2 r=vec2(9,0);
- if(pose==2){vec3 e=s-vec3(.235,.35,.655);float a=atan(e.x,e.y);a=clamp(a,-1.15,1.15);r=U(r,vec2(length(e-vec3(sin(a)*.125,cos(a)*.125,-.035*abs(a)))-.028,3));}
+ if(pose==4){vec3 k=vec3(abs(p.x),p.y+.33,p.z-.80);k.yz=R(.22)*k.yz;k.xz=R(.38)*k.xz;
+  r=U(r,vec2(box(k-vec3(.21,0,.03),vec3(.215,.215,.016),.012),6));r=U(r,vec2(box(k-vec3(.20,.012,-.012),vec3(.195,.212,.030),.012),7));}
+ if(pose==2||pose==6){if(pose==6)s.y=.90-s.y;vec3 e=s-vec3(.235,.35,.655);float a=atan(e.x,e.y);a=clamp(a,-1.15,1.15);r=U(r,vec2(length(e-vec3(sin(a)*.125,cos(a)*.125,-.035*abs(a)))-.028,3));}
  else r=U(r,vec2(el(s-vec3(.235,.415,.565),vec3(.200,.208,.092)),3));
  vec3 b=h-vec3(0,.29,.65);b.yz=R(.25)*b.yz;
  float bk=sm(el(b,vec3(.085,.075,.085)),cone(b,vec3(0,-.02,.03),vec3(0,-.12,.03),.055,.015),.05);
@@ -73,13 +88,14 @@ vec3 albedo(vec3 p,float id){
   float rim=smoothstep(.24,.34,length(s.xy-vec2(.235,.40)));
   return mix(mix(cream,lin(vec3(.86,.90,.97)),rim*.5),lin(vec3(1.,.62,.52)),bl*.65);}
  if(id<3.5){vec2 e=s.xy-vec2(.235,.415);vec2 e2=h.xy-vec2(sign(h.x)*.235,.415);
-  if(pose==2){return lin(vec3(.05,.10,.2));}
+  if(pose==2||pose==6){return lin(vec3(.05,.10,.2));}
   if(pose==1&&e.y>.075-e.x*.45)return mix(blue,deep,.35);
-  float r=length(e2-vec2(0,pose==1?-.03:0.));vec3 c=mix(lin(vec3(.03,.07,.15)),yel,smoothstep(.140,.147,r)*(1.-smoothstep(.174,.181,r)));
+  if(pose==4)e2.y+=.045;if(pose==5)e2.x-=.045;if(pose>6)e2.y-=.045;e2-=gaze*vec2(.062,.058);float r=length(e2-vec2(0,pose==1?-.03:0.));vec3 c=mix(lin(vec3(.03,.07,.15)),yel,smoothstep(.140,.147,r)*(1.-smoothstep(.174,.181,r)));
   c=mix(c,vec3(1),1.-smoothstep(.044,.050,length(e2-vec2(-.05,pose==1?-.01:.058))));
   return mix(c,vec3(1),1.-smoothstep(.019,.024,length(e2-vec2(.055,pose==1?-.10:-.062))));}
  if(id<4.5)return lin(vec3(.98,.62,.16));
  if(id<5.5)return lin(vec3(.075,.17,.36));
+ if(id>6.5)return cream;
  return yel;}
 vec3 nrm(vec3 p,float e){vec2 k=vec2(1,-1);return normalize(k.xyy*map(p+k.xyy*e).x+k.yyx*map(p+k.yyx*e).x+k.yxy*map(p+k.yxy*e).x+k.xxx*map(p+k.xxx*e).x);}
 float shadow(vec3 p,vec3 l){float r=1.,t=.04;for(int i=0;i<26;i++){float d=map(p+l*t).x;r=min(r,9.*d/t);t+=clamp(d,.03,.14);if(r<.01||t>2.4)break;}r=clamp(r,0.,1.);return r*r*(3.-2.*r);}
@@ -107,7 +123,7 @@ vec4 shot(vec2 uv){
    float h=clamp(f.x/len,0.,1.);
    vec3 dir=normalize(n+vec3(0,-.95,.0)+.35*(vec3(ns(p*7.),ns(p*7.+9.),ns(p*7.+19.))-.5));
    vec3 q=p-dir*f.x*1.15;
-   float st=ns(q*62.)*.62+ns(q*130.)*.38;
+   vec3 fq=furSpace(q);float st=ns(fq*62.)*.62+ns(fq*130.)*.38;
    float dn=smoothstep(h*.62+.16,h*.62+.34,st)*(1.-smoothstep(.8,1.,h));
    if(f.x<.004)dn=1.;
    float al=f.x<.004?1.:dn*.42;

@@ -1,0 +1,173 @@
+/* Con cú chơi trong trang chat (js/pet.js) */
+.pet {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+/* Lớp ngoài giữ chỗ đứng, trồi lên và thụt xuống khỏi mép dưới */
+.pet-spot {
+    position: absolute;
+    width: var(--size);
+    height: var(--size);
+    transform: translateY(130%);
+    visibility: hidden;
+    transition: transform .45s cubic-bezier(.5, 0, .9, .4), visibility 0s .45s;
+}
+
+.pet-spot.up {
+    transform: none;
+    visibility: visible;
+    transition: transform .75s var(--spring);
+}
+
+.owl-toy {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    cursor: grab;
+    pointer-events: auto;
+    touch-action: none;
+    transform-origin: 50% 92%;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.owl-toy.held {
+    cursor: grabbing;
+}
+
+.owl-toy img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    transform-origin: 50% 92%;
+    pointer-events: none;
+    user-select: none;
+}
+
+.gaze {
+    position: absolute;
+    inset: 0;
+    background: 50% 50% / 900% 500%;
+    transform-origin: 50% 92%;
+    pointer-events: none;
+    visibility: hidden;
+}
+
+/* Lúc rảnh thì đầu và mắt nhìn theo chuột (js/gaze.js) */
+.gaze-ready .resting .gaze { background-image: url(/static/img/owl-gaze.webp); visibility: visible; }
+.gaze-ready .resting > img { visibility: hidden; }
+
+/* Chỉ áp cho ảnh trực tiếp bên trong nút: ảnh của trò tung hứng có hoạt ảnh riêng */
+.owl-toy.breathe > :is(img, .gaze) { animation: breathe 3.2s ease-in-out infinite; }
+.owl-toy.held > img { animation: dangle .5s ease-in-out infinite alternate; transform-origin: 50% 8%; }
+.owl-toy.hop > img { animation: toy-hop .55s var(--out) 2; }
+.owl-toy.spin > img { animation: toy-spin 1s var(--out); transform-origin: 50% 52%; }
+.owl-toy.wiggle > img { animation: wiggle .9s ease-in-out; }
+.owl-toy.look > img { animation: look 2.6s ease-in-out; }
+.owl-toy.read > img { animation: nod 1.7s ease-in-out infinite; }
+.owl-toy.dizzy > img { animation: dizzy 1.6s ease-in-out; }
+
+@keyframes breathe { 50% { transform: scale(1.02, .975); } }
+@keyframes dangle { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+@keyframes toy-hop { 12% { transform: scale(1.08, .9); } 48% { transform: translateY(-24%) scale(.96, 1.05); } 88% { transform: scale(1.06, .93); } }
+@keyframes toy-spin { to { transform: rotate(1turn); } }
+@keyframes wiggle { 15%, 55% { transform: rotate(-8deg); } 35%, 75% { transform: rotate(8deg); } }
+@keyframes look { 15%, 40% { transform: rotate(-9deg) translateX(-5%); } 55%, 85% { transform: rotate(9deg) translateX(5%); } }
+@keyframes nod { 50% { transform: rotate(3deg) translateY(2%); } }
+@keyframes dizzy { 20% { transform: rotate(-14deg); } 40% { transform: rotate(12deg); } 60% { transform: rotate(-9deg); } 80% { transform: rotate(5deg); } }
+
+/* Lời thoại */
+.bubble {
+    position: absolute;
+    bottom: 94%;
+    left: 50%;
+    z-index: 1;
+    width: max-content;
+    max-width: var(--talk, 190px);
+    padding: 9px 14px;
+    border-radius: 18px;
+    background: var(--navy);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+    text-align: center;
+    text-wrap: balance;
+    transform: translateX(calc(-50% + var(--shift, 0px)));
+    animation: bubble-in .4s var(--spring) backwards;
+}
+
+@keyframes bubble-in { from { opacity: 0; transform: translateX(calc(-50% + var(--shift, 0px))) translateY(14px) scale(.6); } }
+
+/* Ngủ */
+.zzz span {
+    position: absolute;
+    left: 74%;
+    top: 10%;
+    color: var(--blue);
+    font-weight: 700;
+    opacity: 0;
+    animation: zzz 3.3s linear infinite;
+}
+
+.zzz span:nth-child(2) { font-size: 20px; animation-delay: 1.1s; }
+.zzz span:nth-child(3) { font-size: 24px; animation-delay: 2.2s; }
+
+@keyframes zzz { 15% { opacity: 1; } 100% { opacity: 0; transform: translate(20px, -46px) rotate(18deg); } }
+
+/* Tung hứng: ba khung hình cánh thay nhau, khớp với lúc bóng rời và rơi vào cánh.
+   Một quả bay hết vòng trái - phải - trái trong 2.1s, mỗi cánh ném một lần trong 0.7s */
+.owl-toy:has(.balls) > img {
+    opacity: 0;
+}
+
+.balls {
+    position: absolute;
+    inset: 0;
+}
+
+.balls img {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    animation: .7s step-end infinite;
+}
+
+.balls img:nth-of-type(1) { animation-name: arm-left; }
+.balls img:nth-of-type(2) { animation-name: arm-level; }
+.balls img:nth-of-type(3) { animation-name: arm-right; }
+
+@keyframes arm-left { 0% { opacity: 0; } 16.5% { opacity: 1; } 41.5% { opacity: 0; } }
+@keyframes arm-level { 0% { opacity: 1; } 16.5% { opacity: 0; } 41.5% { opacity: 1; } 66.5% { opacity: 0; } 91.5% { opacity: 1; } }
+@keyframes arm-right { 0% { opacity: 0; } 66.5% { opacity: 1; } 91.5% { opacity: 0; } }
+
+.balls span {
+    position: absolute;
+    left: 54.75%;
+    top: 34.5%;
+    width: 20%;
+    height: 20%;
+    margin: -10%;
+    border-radius: 50%;
+    background: var(--yellow);
+    box-shadow: inset -3px -4px 0 #0000001f;
+    animation: ball-x 2.1s linear infinite, ball-y 1.05s infinite;
+}
+
+.balls span:nth-of-type(2) { background: var(--blue-dark); animation-delay: -.7s; }
+.balls span:nth-of-type(3) { background: #ff7d6b; animation-delay: -1.4s; }
+
+/* Tách ngang và dọc để đường bay cong như ném thật */
+@keyframes ball-x { 0%, 100% { translate: -88%; } 36% { translate: 110%; } 50% { translate: 88%; } 86% { translate: -110%; } }
+@keyframes ball-y {
+    0% { transform: none; animation-timing-function: cubic-bezier(.5, 1, .89, 1); }
+    36% { transform: translateY(-322%); animation-timing-function: cubic-bezier(.11, 0, .5, 0); }
+    72% { transform: none; animation-timing-function: ease-in-out; }
+    86% { transform: translateY(32%); animation-timing-function: ease-in-out; }
+    100% { transform: none; }
+}

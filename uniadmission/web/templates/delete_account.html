@@ -2,9 +2,12 @@
 {% block title %}Xóa tài khoản - {% endblock %}
 {% block endpoint %}/api/auth/delete_account{% endblock %}
 
+{% block slogan %}Bạn đi thật à?{% endblock %}
+{% block mood %}sleepy{% endblock %}
+{% block chips %}{% endblock %}
+
 {% block header %}
-<i class="fas fa-exclamation-triangle warning-icon"></i>
-<h1 class="danger">Xóa tài khoản</h1>
+<h1>Xóa tài khoản</h1>
 <p>Bạn có chắc chắn muốn xóa tài khoản vĩnh viễn?</p>
 {% endblock %}
 
@@ -21,6 +24,8 @@
 {% call field("Để xác nhận, vui lòng nhập chính xác:", "confirm", placeholder="Nhập DELETE để xác nhận", pattern="DELETE", title="DELETE") %}
 <div class="confirm-text">DELETE</div>
 {% endcall %}
+{# Trình duyệt điền tên đăng nhập vào ô này thay vì ô DELETE ở trên. Không có name nên không được gửi đi #}
+<input type="text" autocomplete="username" value="{{ current_user.username }}" readonly hidden>
 {{ field("Nhập mật khẩu để xác nhận:", "password", "password", "current-password", placeholder="Mật khẩu của bạn") }}
 <div class="actions">
     <a href="{{ url_for('chat') }}" class="button secondary"><i class="fas fa-arrow-left"></i> Hủy bỏ</a>

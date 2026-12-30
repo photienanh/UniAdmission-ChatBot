@@ -1,6 +1,7 @@
 // Danh sách mô hình: model gọi bằng API có sẵn, và model trên máy chủ mà người dùng tự kết nối.
 // Trạng thái máy chủ được hỏi lại liên tục khi trang đang mở; chỉ chọn được mô hình đang hoạt động.
 import { request } from "/static/js/api.js";
+import { ask } from "/static/js/dialog.js";
 import { escapeHtml } from "/static/js/sanitize.js";
 
 const PING_INTERVAL = 15_000;
@@ -121,7 +122,8 @@ export function setupModels(onChange) {
     // composedPath vì danh sách được vẽ lại ngay khi bấm, phần tử vừa bấm không còn nằm trong menu
     document.addEventListener('click', event => {
         const path = event.composedPath();
-        if (!path.includes(menu) && !path.includes(toggle)) show(false);
+        const inDialog = path.some(element => element.tagName === 'DIALOG'); // Hộp hỏi lại khi gỡ máy chủ
+        if (!path.includes(menu) && !path.includes(toggle) && !inDialog) show(false);
     });
 
     list.addEventListener('click', async event => {
@@ -134,7 +136,7 @@ export function setupModels(onChange) {
         const remove = event.target.closest('[data-server]');
         if (!remove) return;
         const server = servers.find(s => s.id === remove.dataset.server);
-        if (!confirm(`Gỡ máy chủ ${server.name}?`)) return;
+        if (!await ask(`Gỡ máy chủ ${server.name}?`, 'Gỡ')) return;
         try {
             await request(`/model-servers/${server.id}`, { method: 'DELETE' });
             refreshes++;

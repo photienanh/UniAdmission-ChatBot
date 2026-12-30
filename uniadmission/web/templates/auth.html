@@ -21,6 +21,23 @@
 
 {% block body %}
 <main class="auth-page">
+    <section class="scene">
+        <a class="brand" href="{{ url_for('landing') }}"><img class="logo-mark" src="{{ url_for('static', path='img/logo.svg') }}" alt="">UniAdmission</a>
+        <h2>{% block slogan %}{% endblock %}</h2>
+        {# js/auth.js đổi data-mood theo ô đang nhập và kết quả gửi form #}
+        <div class="owl" id="owl" data-mood="{% block mood %}wave{% endblock %}" aria-hidden="true">
+            <div>
+                {% for mood in ["wave", "hide", "peek", "cheer", "sleepy"] %}
+                <img class="{{ mood }}" src="{{ url_for('static', path='img/owl-' ~ mood ~ '.webp') }}" alt="">
+                {% endfor %}
+            </div>
+            {% block chips %}
+            <span class="chip">Điểm chuẩn</span>
+            <span class="chip">Học phí</span>
+            <span class="chip">Ngành học</span>
+            {% endblock %}
+        </div>
+    </section>
     <div class="card">
         <header class="card-header">{% block header %}{% endblock %}</header>
         <form class="card-body" id="auth-form" data-endpoint="{% block endpoint %}{% endblock %}">

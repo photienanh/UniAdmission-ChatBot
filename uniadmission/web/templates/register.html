@@ -2,10 +2,11 @@
 {% block title %}Đăng ký - {% endblock %}
 {% block endpoint %}/api/auth/register{% endblock %}
 
+{% block slogan %}Có gì chưa rõ về tuyển sinh, cứ hỏi mình{% endblock %}
+
 {% block header %}
-<a href="{{ url_for('landing') }}"><img src="{{ url_for('static', path='img/logo.svg') }}" alt="Về trang chủ" width="72" height="72"></a>
-<h1>UniAdmission Chatbot</h1>
-<p>Tạo tài khoản mới</p>
+<h1>Tạo tài khoản</h1>
+<p>Để lưu lại những gì bạn đã hỏi</p>
 {% endblock %}
 
 {% block form %}

@@ -1,15 +1,4 @@
-/* Màu và kiểu dùng chung cho mọi trang */
-:root {
-    --text: #000000;
-    --muted: #666666;
-    --border: #e5e5e5;
-    --hover: #f3f4f6;
-    --danger: #dc2626;
-    --danger-dark: #b91c1c;
-    --danger-soft: #fee2e2;
-    --success: #16a34a;
-}
-
+/* Kiểu chung của các trang trong app */
 * {
     margin: 0;
     padding: 0;
@@ -20,8 +9,17 @@ body,
 button,
 input,
 textarea {
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    color: var(--text);
+    font-family: 'Be Vietnam Pro', 'Segoe UI', sans-serif;
+    color: var(--ink);
+}
+
+body {
+    background: var(--ground);
+}
+
+h1,
+h2 {
+    letter-spacing: -.02em;
 }
 
 button,
@@ -32,11 +30,16 @@ summary {
 button {
     border: none;
     background: none;
-    transition: background-color 0.2s, color 0.2s;
+    transition: background-color .2s, color .2s, transform .35s var(--spring), opacity .2s;
 }
 
 button:disabled {
     cursor: not-allowed;
+}
+
+:focus-visible {
+    outline: 3px solid var(--yellow);
+    outline-offset: 2px;
 }
 
 /* Thắng cả các phần tử có display riêng */
@@ -49,14 +52,123 @@ button:disabled {
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
     color: var(--muted);
     font-size: 16px;
 }
 
 .icon-button:hover {
-    background: var(--hover);
-    color: var(--text);
+    background: var(--blue-soft);
+    color: var(--blue-dark);
 }
+
+.icon-button:active {
+    transform: scale(.9);
+}
+
+/* Nút dạng viên thuốc */
+.button {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 50px;
+    padding: 0 24px;
+    border-radius: 99px;
+    background: var(--blue);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: transform .35s var(--spring), background-color .2s, opacity .2s;
+}
+
+.button:hover {
+    background: var(--blue-dark);
+    transform: translateY(-2px);
+}
+
+.button:active {
+    transform: scale(.98);
+}
+
+.button.secondary {
+    background: #eceff3;
+    color: var(--ink);
+}
+
+.button.secondary:hover {
+    background: var(--line);
+}
+
+.button.danger {
+    background: var(--danger);
+}
+
+.button.danger:hover {
+    background: var(--danger-dark);
+}
+
+.button:disabled {
+    opacity: .5;
+    transform: none;
+}
+
+/* Hộp thoại */
+dialog {
+    margin: auto;
+    border: none;
+    border-radius: 28px;
+    box-shadow: 0 40px 90px -30px #0a2342a6;
+}
+
+dialog::backdrop {
+    background: #0a234280;
+}
+
+dialog[open] {
+    animation: dialog-in .5s var(--out);
+}
+
+dialog[open]::backdrop {
+    animation: fade-in .3s;
+}
+
+@keyframes dialog-in { from { opacity: 0; transform: translateY(40px) scale(.94); } }
+@keyframes fade-in { from { opacity: 0; } }
+
+/* Hộp hỏi lại và báo lỗi: con cú thò lên từ mép trên */
+.ask {
+    width: min(400px, 100% - 32px);
+    padding: 72px 28px 28px;
+    text-align: center;
+    overflow: visible;
+}
+
+.ask img {
+    position: absolute;
+    top: -96px;
+    left: 50%;
+    width: 168px;
+    height: 168px;
+    margin-left: -84px;
+    animation: owl-pop .7s .1s var(--spring) both;
+}
+
+.ask p {
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.ask div {
+    display: flex;
+    gap: 10px;
+    margin-top: 24px;
+}
+
+@keyframes owl-pop { from { opacity: 0; transform: translateY(60px) scale(.6); } }
