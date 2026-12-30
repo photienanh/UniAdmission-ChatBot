@@ -1,5 +1,6 @@
 """Ứng dụng FastAPI. Chạy: `make run` hoặc `uvicorn uniadmission.api.main:app`."""
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -11,6 +12,7 @@ from uniadmission.api.routes import auth, chat, model_servers, pages
 from uniadmission.core.config import PACKAGE_DIR, settings
 from uniadmission.database.connection import engine, run_migrations
 from uniadmission.database.repositories.universities import count_universities
+from uniadmission.llm import embeddings
 from uniadmission.llm.providers import available_providers
 from uniadmission.services import model_servers as server_connections
 
@@ -35,7 +37,9 @@ async def lifespan(app: FastAPI):
         logger.warning("Kho tri thức đang trống. Chạy `make import` để nạp dữ liệu các trường.")
     if not available_providers():
         logger.warning("Chưa có API key LLM trong .env, chỉ dùng được model trên máy chủ mà người dùng tự kết nối.")
+    warm_up = asyncio.create_task(embeddings.warm_up())  # chạy nền, web mở được ngay
     yield
+    warm_up.cancel()
     await server_connections.close()
     await engine.dispose()
 
