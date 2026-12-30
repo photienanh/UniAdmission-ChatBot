@@ -19,4 +19,5 @@ update_ec2/
 app/
 finetune/data/
 finetune/test.ipynb
+finetune/*.zip
 kaggle/kaggle_deploy.py
