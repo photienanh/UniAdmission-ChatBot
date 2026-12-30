@@ -5,6 +5,12 @@ import { showSources } from "/static/js/sources.js";
 
 const ENDINGS = { length: 'Câu trả lời dài quá giới hạn nên bị ngắt ở đây.', stopped: 'Đã dừng trả lời.' };
 
+const svg = path => `<svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const COPY = svg('<rect x="6" y="6" width="9" height="9" rx="2"/><path d="M12 3H5a2 2 0 0 0-2 2v7"/>');
+const COPIED = svg('<path d="M3.500 9.500l3.500 3.500 7.500-8"/>');
+const COPY_FAILED = svg('<path d="M4.500 4.500l9 9M13.500 4.500l-9 9"/>');
+const LINK = svg('<path d="M7.300 10.700l3.400-3.400M7.900 5.100L9 4a3.600 3.600 0 0 1 5.100 5.100L13 10.200M10.100 12.900L9 14a3.600 3.600 0 0 1-5.100-5.100L5 7.800"/>');
+
 const container = document.getElementById('messages');
 const scroller = document.getElementById('chat-scroll');
 
@@ -57,7 +63,7 @@ export function addMessage({ role, text = '', sources = [], steps = [], ended = 
         <div class="message-text">${role === 'bot' ? renderMarkdown(text) : escapeHtml(text)}</div>
         <div class="typing"><span></span><span></span><span></span></div>
         <div class="message-actions">
-            <button class="icon-button copy" title="Sao chép" aria-label="Sao chép"><i class="fas fa-copy"></i></button>
+            <button class="icon-button copy" title="Sao chép" aria-label="Sao chép">${COPY}</button>
         </div>`;
     element.querySelector('.copy').addEventListener('click', event => copy(element, event.currentTarget));
     renderSteps(element.querySelector('.steps'), steps);
@@ -80,20 +86,29 @@ export function markEnded(element, ended) {
     element.querySelector('.message-text').after(note);
 }
 
+function hostOf(url) {
+    try {
+        return new URL(url).hostname.replace(/^www\./, '') || 'Nguồn';
+    } catch {
+        return 'Nguồn';
+    }
+}
+
 export function addSources(element, sources) {
     if (!sources?.length) return;
     const button = document.createElement('button');
     button.className = 'sources-button';
-    button.innerHTML = `<i class="fas fa-link"></i> Nguồn (${sources.length})`;
+    const more = sources.length > 1 ? ` +${sources.length - 1}` : '';
+    button.title = `Nguồn tham khảo (${sources.length})`;
+    button.innerHTML = `${LINK}${escapeHtml(hostOf(sources[0].url))}${more}`;
     button.addEventListener('click', () => showSources(sources));
     element.querySelector('.message-actions').prepend(button);
 }
 
 async function copy(element, button) {
     const done = await copyText(element.querySelector('.message-text').innerText.trim());
-    const icon = button.firstElementChild;
-    icon.className = done ? 'fas fa-check' : 'fas fa-times';
-    setTimeout(() => { icon.className = 'fas fa-copy'; }, 2000);
+    button.innerHTML = done ? COPIED : COPY_FAILED;
+    setTimeout(() => { button.innerHTML = COPY; }, 2000);
 }
 
 async function copyText(text) {

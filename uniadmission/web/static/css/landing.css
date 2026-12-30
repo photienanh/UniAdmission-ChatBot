@@ -83,27 +83,8 @@ svg { display: block; }
 .hero h1 .line { display: block; animation: rise .9s var(--out) both; }
 .hero h1 .line:nth-child(2) { animation-delay: .12s; }
 .hero h1 .line:nth-child(3) { animation-delay: .24s; }
-.pill {
-    display: inline-flex;
-    align-items: center;
-    height: 1.34em;
-    margin-top: .14em;
-    padding: 0 .36em;
-    border-radius: .36em;
-    background: var(--yellow);
-    color: var(--navy);
-    overflow: hidden;
-    white-space: nowrap;
-    transition: width .55s var(--out);
-}
-.pill span { display: inline-block; }
-.pill .in { animation: word-in .55s var(--out); }
-.pill .out { animation: word-out .22s ease-in forwards; }
 .hero .lead { max-width: 500px; margin-top: 26px; font-size: 18px; animation: rise .9s .34s var(--out) both; }
 .hero .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; animation: rise .9s .44s var(--out) both; }
-
-@keyframes word-in { from { transform: translateY(90%); opacity: 0; } }
-@keyframes word-out { to { transform: translateY(-90%); opacity: 0; } }
 
 /* Cửa sổ chat minh hoạ */
 .stage { position: relative; animation: rise 1.1s .3s var(--out) both; }

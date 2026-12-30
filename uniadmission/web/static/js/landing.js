@@ -1,4 +1,6 @@
 // Trang giới thiệu: hội thoại mẫu và các chuyển động theo cuộn
+import { rotateWords } from "/static/js/pill.js";
+
 const $ = id => document.getElementById(id);
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -145,27 +147,7 @@ heroWatch.observe($('hero-chat'));
 hero(0);
 
 /* Cụm từ tự đổi trong tiêu đề */
-const WORDS = ['điểm chuẩn', 'học phí', 'ngành học', 'tổ hợp môn'];
-const pill = $('pill');
-async function words() {
-    await document.fonts.ready;
-    for (let i = 1; ; i++) {
-        await wait(2600);
-        if (heroPaused || !heroSeen) { i--; continue; }
-        const from = pill.offsetWidth;
-        pill.firstChild.className = 'out';
-        await wait(210);
-        pill.innerHTML = `<span class="in">${WORDS[i % WORDS.length]}</span>`;
-        pill.style.width = 'auto';
-        const to = pill.offsetWidth;
-        pill.style.width = from + 'px';
-        pill.offsetWidth;
-        pill.style.width = to + 'px';
-        await wait(600);
-        pill.style.width = '';
-    }
-}
-if (!still) words();
+rotateWords($('pill'), () => heroPaused || !heroSeen);
 
 /* Vai trò */
 const icon = path => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;

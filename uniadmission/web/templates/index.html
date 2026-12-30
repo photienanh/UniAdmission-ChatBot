@@ -15,10 +15,11 @@
             <a class="brand" href="{{ url_for('landing') }}"><img class="logo-mark" src="{{ url_for('static', path='img/logo.svg') }}" alt="">UniAdmission</a>
             <button class="new-chat" id="new-chat"><i class="fas fa-plus"></i>Đoạn chat mới</button>
         </div>
+        <h2 class="recent">Gần đây</h2>
         <nav class="sessions" id="sessions"></nav>
         <details class="user-menu" id="user-menu">
             <summary>
-                <i class="fas fa-user-circle"></i>
+                <b class="avatar" aria-hidden="true">{{ current_user.username[0]|upper }}</b>
                 <span>{{ current_user.username }}</span>
                 <i class="fas fa-chevron-up"></i>
             </summary>
@@ -30,8 +31,8 @@
 
     <main class="chat" id="chat">
         <header class="chat-header">
-            <button class="icon-button" id="sidebar-toggle" aria-label="Đóng/mở thanh bên"><i class="fas fa-bars"></i></button>
-            <h1 id="chat-title">UniAdmission Chatbot</h1>
+            <button class="icon-button" id="sidebar-toggle" aria-label="Đóng/mở thanh bên"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6.5h14M3 13.5h10"/></svg></button>
+            <h1 id="chat-title">Đoạn chat mới</h1>
         </header>
 
         <div class="chat-scroll" id="chat-scroll">
@@ -39,8 +40,8 @@
             {# CSS chỉ hiện khi #messages trống #}
             <section class="welcome">
                 <div class="welcome-owl"><button type="button" class="owl-toy" id="welcome-owl" aria-label="Chọc con cú"><img src="{{ url_for('static', path='img/owl-wave.webp') }}" alt=""></button></div>
-                <h2>Chào {{ (current_user.full_name or current_user.username).split()[-1] }}, bạn muốn hỏi gì?</h2>
-                <p>Mình tra điểm chuẩn, học phí, ngành học và thông tin tuyển sinh, có nguồn để bạn kiểm tra lại.</p>
+                <h2>Chào {{ (current_user.full_name or current_user.username).split()[-1] }}, bạn muốn hỏi về<br><span class="pill" id="pill"><span>điểm chuẩn</span></span></h2>
+                <p>Mình tra cứu giúp bạn, có nguồn để bạn kiểm tra lại.</p>
                 <div class="examples" id="examples">
                     {% for icon, prompt in [
                         ("graduation-cap", "Điểm chuẩn Trường Đại học Công nghệ - Đại học Quốc gia Hà Nội"),
@@ -69,18 +70,21 @@
                 </form>
             </div>
             <form class="chat-form" id="chat-form">
-                <button type="button" class="icon-button" id="model-toggle" title="Chọn mô hình trả lời">
-                    <i class="fas fa-robot"></i>
-                    <span class="status-dot" id="model-status" hidden></span>
-                </button>
                 <textarea id="user-input" placeholder="Nhập câu hỏi về tuyển sinh..." rows="1" autofocus></textarea>
-                <button type="submit" class="send" id="send-button" aria-label="Gửi" disabled><i class="fas fa-arrow-up"></i></button>
+                <div class="chat-tools">
+                    <button type="button" class="model-toggle" id="model-toggle" title="Chọn mô hình trả lời">
+                        <span class="status-dot" id="model-status" hidden></span>
+                        <span class="model-current" id="model-current">Chọn mô hình</span>
+                        <i class="fas fa-chevron-up"></i>
+                    </button>
+                    <button type="submit" class="send" id="send-button" aria-label="Gửi" disabled><i class="fas fa-arrow-up"></i></button>
+                </div>
             </form>
         </footer>
     </main>
 </div>
 
-<dialog class="sources" id="sources">
+<dialog class="sources" id="sources" aria-label="Nguồn tham khảo">
     <header>
         <h2><img src="{{ url_for('static', path='img/owl-read.webp') }}" alt="">Nguồn tham khảo</h2>
         <form method="dialog"><button class="icon-button" aria-label="Đóng"><i class="fas fa-times"></i></button></form>

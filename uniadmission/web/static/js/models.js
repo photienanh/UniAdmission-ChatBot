@@ -12,6 +12,7 @@ export function setupModels(onChange) {
     const menu = document.getElementById('model-menu');
     const list = document.getElementById('models-list');
     const toggleDot = document.getElementById('model-status');
+    const toggleName = document.getElementById('model-current');
     const form = document.getElementById('server-form');
     const urlInput = document.getElementById('server-url');
     const keyInput = document.getElementById('server-key');
@@ -71,6 +72,7 @@ export function setupModels(onChange) {
         const online = Boolean(model?.online);
         toggleDot.hidden = Boolean(model) && !model.server;
         toggleDot.className = `status-dot ${online ? 'online' : 'offline'}`;
+        toggleName.textContent = model?.name ?? 'Chọn mô hình';
         toggle.title = !model ? 'Chọn mô hình trả lời'
             : `Mô hình: ${model.name}${online ? '' : ' (không hoạt động)'}`;
         onChange();

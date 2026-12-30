@@ -11,7 +11,18 @@ export function renderMarkdown(text) {
     if (typeof marked === 'undefined' || typeof DOMPurify === 'undefined') {
         return escapeHtml(text).replace(/\n/g, '<br>');
     }
-    return DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true }));
+    return styleTables(DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true })));
+}
+
+// Ô chỉ có số (điểm, học phí), trừ cột đầu và năm
+const NUMBER_CELL = /(<tr>\s*)?<td( align="\w+")?>(?=(?:<strong>)?(?!(?:19|20)\d\d(?:<|\s*[-–]))\d+(?:[.,]\d+)*(?:\s*[-–]\s*\d+(?:[.,]\d+)*)?(?:<\/strong>)?<\/td>)/g;
+
+// Nhận HTML đã lọc và chỉ chèn thêm chuỗi cố định, nên vẫn an toàn
+function styleTables(html) {
+    return html
+        .replace(/<table>/g, '<div class="table"><table>')
+        .replace(/<\/table>/g, '</table></div>')
+        .replace(NUMBER_CELL, (cell, first, align = '') => (first ? cell : `<td${align} class="number">`));
 }
 
 export function safeUrl(url) {

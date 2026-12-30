@@ -5,7 +5,9 @@ import { tell } from "/static/js/dialog.js";
 import { addMessage, addSources, clearMessages, followEnd, markEnded } from "/static/js/messages.js";
 import { setupModels } from "/static/js/models.js";
 import { setupPet } from "/static/js/pet.js";
+import { rotateWords } from "/static/js/pill.js";
 import { setupSessions } from "/static/js/sessions.js";
+import { closeSources } from "/static/js/sources.js";
 
 const MAX_INPUT_HEIGHT = 200;
 const CONTINUE = 'Viết tiếp câu trả lời trên từ chỗ đang dở';
@@ -21,6 +23,7 @@ const pet = setupPet();
 const models = setupModels(updateInput);
 const sessions = setupSessions(messages => {
     clearMessages();
+    closeSources();
     messages.forEach(addMessage);
     updateInput();
     closeSidebarOnPhone();
@@ -175,6 +178,9 @@ document.getElementById('logout').addEventListener('click', async () => {
         tell('Đăng xuất thất bại, vui lòng thử lại.');
     }
 });
+
+// Chỉ đổi chữ khi màn chào đang hiện
+rotateWords(document.getElementById('pill'), () => document.hidden || document.getElementById('messages').childElementCount > 0);
 
 models.load();
 sessions.refresh();

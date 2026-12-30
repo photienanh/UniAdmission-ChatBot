@@ -23,6 +23,26 @@
 @keyframes spin { to { transform: rotate(1turn); } }
 @keyframes bob { 50% { transform: translateY(-7px) rotate(2deg); } }
 
+/* Viên vàng có cụm từ tự đổi trong tiêu đề (js/pill.js) */
+.pill {
+    display: inline-flex;
+    align-items: center;
+    height: 1.34em;
+    margin-top: .14em;
+    padding: 0 .36em;
+    border-radius: .36em;
+    background: var(--yellow);
+    color: var(--navy);
+    overflow: hidden;
+    white-space: nowrap;
+    transition: width .55s var(--out);
+}
+.pill span { display: inline-block; }
+.pill .in { animation: word-in .55s var(--out); }
+.pill .out { animation: word-out .22s ease-in forwards; }
+@keyframes word-in { from { transform: translateY(90%); opacity: 0; } }
+@keyframes word-out { to { transform: translateY(-90%); opacity: 0; } }
+
 /* Chuyển trang mượt; logo trượt từ vị trí ở trang cũ sang trang mới */
 @view-transition { navigation: auto; }
 .logo-mark { view-transition-name: logo; }

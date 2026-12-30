@@ -3,7 +3,7 @@ import { request } from "/static/js/api.js";
 import { ask, tell } from "/static/js/dialog.js";
 import { escapeHtml } from "/static/js/sanitize.js";
 
-const DEFAULT_TITLE = 'UniAdmission Chatbot';
+const DEFAULT_TITLE = 'Đoạn chat mới';
 
 // onOpen(messages): hiện các tin nhắn, mảng rỗng là đoạn chat mới
 export function setupSessions(onOpen) {

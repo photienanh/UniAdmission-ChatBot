@@ -3,7 +3,7 @@
 import { follow, lookAt } from "/static/js/gaze.js";
 
 const OFF_KEY = 'owl-hidden';
-const COLUMN = 800; // --column trong chat.css
+const COLUMN = 870; // --column trong chat.css
 const PERCHES = '.message.user .message-text, .sources-button'; // Ngoài ô nhập, thả con cú trúng mấy thứ này thì nó đứng lên trên
 const FEET = .08; // Chân cách mép dưới của ảnh bao nhiêu phần chiều cao
 const SLEEP_AFTER = 60_000;
@@ -446,7 +446,12 @@ export function setupPet() {
     // Đổi đoạn chat xoá hết tin nhắn rồi thêm lại ngay, nên chờ một nhịp
     let timer;
     new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(sync, 60); }).observe(messages, { childList: true });
-    new ResizeObserver(() => { if (isUp() && !perch) stand(place); }).observe(chat);
+    new ResizeObserver(() => {
+        if (perch || small.button.classList.contains('held')) return;
+        if (!isUp()) sync();
+        else if (room().wide || waiting) stand(place === 'composer' ? 'right' : place);
+        else down(); // Khung chat vừa hẹp lại, ví dụ khi mở ngăn nguồn
+    }).observe(chat);
 
     // Đang gõ thì nhìn vào chữ
     form.addEventListener('input', event => {
