@@ -57,7 +57,8 @@
                     <label for="server-url">Kết nối máy chủ mô hình (API kiểu OpenAI)</label>
                     <div class="server-fields">
                         <input type="text" id="server-url" placeholder="https://ten-cua-ban.ngrok-free.app/v1" maxlength="500" autocomplete="off" spellcheck="false" required>
-                        <input type="password" id="server-key" placeholder="API key (nếu có)" maxlength="500" autocomplete="off">
+                        {# Không dùng type="password": trình duyệt sẽ tưởng là form đăng nhập và tự điền tài khoản. Che chữ bằng CSS #}
+                        <input type="text" id="server-key" class="secret" placeholder="API key (nếu có)" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false">
                         <button type="submit" id="server-submit">Kết nối</button>
                     </div>
                     <p class="server-message" id="server-message" role="status"></p>

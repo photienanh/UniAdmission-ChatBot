@@ -647,6 +647,10 @@
     font-size: 14px;
 }
 
+.secret {
+    -webkit-text-security: disc;
+}
+
 #server-url {
     flex: 3 1 260px;
 }
