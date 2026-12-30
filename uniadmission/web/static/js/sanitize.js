@@ -6,6 +6,14 @@ export function escapeHtml(value) {
     }[c]));
 }
 
+// Link trong câu trả lời mở ở tab mới, không làm mất trang chat.
+// Phải đặt sau khi lọc, vì DOMPurify bỏ thuộc tính target
+globalThis.DOMPurify?.addHook('afterSanitizeAttributes', node => {
+    if (node.tagName !== 'A' || !node.hasAttribute('href')) return;
+    node.setAttribute('target', '_blank');
+    node.setAttribute('rel', 'noopener noreferrer');
+});
+
 export function renderMarkdown(text) {
     // Không tải được thư viện từ CDN thì hiển thị text thường, không hiển thị HTML chưa lọc
     if (typeof marked === 'undefined' || typeof DOMPurify === 'undefined') {
