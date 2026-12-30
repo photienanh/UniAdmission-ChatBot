@@ -176,7 +176,7 @@ Mục tiêu là dạy model gọi đúng tool, đọc đúng kết quả và bi�
 2. **Train:** đưa `finetune/data/train.jsonl` lên Kaggle, chạy `finetune/finetune_qwen3_8b.ipynb` (QLoRA, 2 GPU T4).
 3. **Chấm:** `.venv/bin/python -m finetune.evaluate --url https://xxx/v1 --model TÊN` với 50 câu có đáp án, cho cả bản gốc lẫn bản đã train.
 
-Sửa prompt hoặc tool sau khi tạo dữ liệu thì phải tạo lại, `generate.py` tự loại các mẫu của phiên bản cũ. `finetune/qwen_lora_adapter.zip` là LoRA cũ của Qwen3-4B, chưa được huấn luyện gọi tool.
+Sửa prompt hoặc tool sau khi tạo dữ liệu thì phải tạo lại, `generate.py` tự loại các mẫu của phiên bản cũ.
 
 ### Chạy Qwen3-4B trên Google Colab
 
