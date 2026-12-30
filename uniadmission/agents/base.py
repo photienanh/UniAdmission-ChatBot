@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import time
+from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Callable
 
@@ -26,6 +27,8 @@ MARGIN = 256  # Token cho khung tin nhắn mà máy chủ tự thêm
 ANSWER_SHARE = 8  # Luôn chừa ít nhất 1/8 context cho câu trả lời
 MIN_ANSWER = 256
 MIN_RESULT = 400
+# Chốt chặn cho máy chủ của người dùng không tôn trọng max_tokens; câu trả lời thật ngắn hơn nhiều
+MAX_REPLY_CHARS = 100_000
 
 
 @dataclass(frozen=True)
@@ -54,19 +57,26 @@ class Agent:
             params = self.params
             if context:
                 params = params.model_copy(update={"max_tokens": max(MIN_ANSWER, min(params.max_tokens, left))})
-            reply = None
-            async for provider, chunk in providers.stream(
+            reply, room = None, MAX_REPLY_CHARS
+            async with aclosing(providers.stream(
                 conversation, params, self.tools, "none" if must_answer else "auto", ctx.provider,
-            ):
-                ctx.provider = provider  # Các lượt sau dùng tiếp provider đang chạy được
-                reply = chunk if reply is None else reply + chunk
-                if on_text and chunk.text:
-                    on_text(str(chunk.text))
+            )) as chunks:
+                async for provider, chunk in chunks:
+                    ctx.provider = provider  # Các lượt sau dùng tiếp provider đang chạy được
+                    size = len(chunk.text) + sum(len(c["args"] or "") for c in chunk.tool_call_chunks)
+                    if size > room:
+                        chunk = AIMessageChunk(str(chunk.text)[:room])
+                    room -= size
+                    reply = chunk if reply is None else reply + chunk
+                    if on_text and chunk.text:
+                        on_text(str(chunk.text))
+                    if room < 0:
+                        break
 
             text = str(reply.text)
             calls = [*reply.tool_calls, *reply.invalid_tool_calls]
-            ctx.truncated = _hit_limit(reply)
-            if must_answer or not calls:
+            ctx.truncated = room < 0 or _hit_limit(reply)
+            if must_answer or not calls or room < 0:
                 return text
             if on_text and text:
                 # LLM viết vài lời rồi mới gọi tool: đó không phải câu trả lời

@@ -4,7 +4,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from uniadmission.database.connection import session
-from uniadmission.database.models import ModelServer
+from uniadmission.database.models import ModelServer, User
 
 
 async def list_servers(user_id: str) -> list[ModelServer]:
@@ -25,10 +25,16 @@ async def count_others(user_id: str, url: str) -> int:
             ModelServer.user_id == user_id, ModelServer.url != url))
 
 
-async def save_server(user_id: str, url: str, api_key: str, models: list[dict]) -> ModelServer:
-    """Kết nối lại cùng địa chỉ thì cập nhật key và danh sách model."""
+async def save_server(user_id: str, url: str, api_key: str, models: list[dict], limit: int) -> ModelServer | None:
+    """Kết nối lại cùng địa chỉ thì cập nhật key và danh sách model. None nếu đã có đủ `limit` máy chủ khác."""
     changed = {"api_key": api_key, "models": models}
     async with session() as db:
+        # Khoá theo người dùng, để nhiều kết nối gửi cùng lúc không cùng thấy còn chỗ
+        await db.execute(select(User.id).where(User.id == user_id).with_for_update())
+        others = await db.scalar(select(func.count()).select_from(ModelServer).where(
+            ModelServer.user_id == user_id, ModelServer.url != url))
+        if others >= limit:
+            return None
         return await db.scalar(
             insert(ModelServer).values(user_id=user_id, url=url, **changed)
             .on_conflict_do_update(index_elements=["user_id", "url"], set_=changed)

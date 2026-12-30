@@ -20,6 +20,7 @@ os.environ.update({
     "JWT_SECRET_KEY": "test-secret-key-that-is-long-enough-for-hs256",
     "OPENAI_API_KEY": "test", "DEEPSEEK_API_KEY": "test", "OPENROUTER_API_KEY": "",
     "LLM_PROVIDER": "openai", "BRAVE_API_KEY": "", "ALLOW_PRIVATE_MODEL_SERVERS": "false",
+    "IS_DEVELOPMENT": "false",
 })
 
 from uniadmission.core.config import settings  # noqa: E402
@@ -27,6 +28,7 @@ from uniadmission.core.config import settings  # noqa: E402
 MAIN_DB = settings.postgres_db
 settings.postgres_db = TEST_DB = f"{MAIN_DB}_test{os.getenv('PYTEST_XDIST_WORKER', '')}"
 
+from uniadmission.api import limits  # noqa: E402
 from uniadmission.api.main import app  # noqa: E402
 from uniadmission.cli.import_universities import tuition_rows  # noqa: E402
 from uniadmission.database.connection import engine, run_migrations, session  # noqa: E402
@@ -64,6 +66,8 @@ async def clean_state(monkeypatch):
         assert await db.scalar(text("SELECT current_database()")) == TEST_DB
         await db.execute(text("TRUNCATE users, universities CASCADE"))
     model_servers._statuses.clear()
+    for limit in (limits.password_by_account, limits.password_by_ip, limits.register_by_ip, limits.chat_by_user):
+        limit.clear()
     # Mỗi test có event loop riêng, khoá của lần trước không dùng lại được
     monkeypatch.setattr(web, "_brave_lock", asyncio.Lock())
     monkeypatch.setattr(embeddings, "_encode", lambda texts: [fake_vector(t) for t in texts])

@@ -13,7 +13,7 @@
 {{ field("Họ và tên", "full_name", autocomplete="name", autofocus=True) }}
 {{ field("Tên đăng nhập", "username", autocomplete="username") }}
 {{ field("Email", "email", "email", "email") }}
-{{ field("Mật khẩu", "password", "password", "new-password") }}
+{{ field("Mật khẩu", "password", "password", "new-password", minlength=8, placeholder="Ít nhất 8 ký tự") }}
 {{ field("Xác nhận mật khẩu", "confirm_password", "password", "new-password") }}
 <button type="submit" class="button">Đăng ký</button>
 <p class="card-note">Đã có tài khoản? <a href="{{ url_for('login') }}">Đăng nhập</a></p>

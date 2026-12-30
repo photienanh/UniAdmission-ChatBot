@@ -8,10 +8,8 @@
 """
 
 import asyncio
-import ipaddress
 import json
 import logging
-import socket
 import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -20,6 +18,7 @@ import httpx
 from openai import APIConnectionError, APIStatusError
 
 from uniadmission.core.config import settings
+from uniadmission.core.net import BlockedAddress, GuardedTransport
 from uniadmission.database.models import ModelServer
 from uniadmission.database.repositories import model_servers as repo
 from uniadmission.llm.providers import ServerProvider
@@ -29,6 +28,7 @@ logger = logging.getLogger(__name__)
 MAX_SERVERS = 10  # Mỗi người dùng
 MAX_MODELS = 50  # Mỗi máy chủ
 MAX_LIST_BYTES = 1_000_000
+MAX_RESPONSE_BYTES = 20_000_000  # Mỗi lượt gọi model; mỗi token khi stream tốn khoảng 250 byte
 PING_TIMEOUT = 6
 # Các tab và lượt chat dùng chung một lần ping. ngrok miễn phí chỉ cho 20.000 request mỗi tháng.
 PING_TTL = 10
@@ -61,54 +61,16 @@ def normalize_url(raw: str) -> str:
     return f"{parts.scheme}://{host}{f':{port}' if port else ''}{path or '/v1'}"
 
 
-class _BlockedAddress(httpx.ConnectError):
-    pass
-
-
-def _is_allowed(address: str) -> bool:
-    ip = ipaddress.ip_address(address)
-    ip = getattr(ip, "ipv4_mapped", None) or ip
-    # 169.254.169.254 là nơi máy ảo trên cloud để lộ thông tin đăng nhập, nên không bao giờ được gọi
-    if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
-        return False
-    return ip.is_global or settings.allow_private_model_servers
-
-
-class _GuardedTransport(httpx.AsyncHTTPTransport):
-    """Người dùng tự nhập địa chỉ, nên phải chặn việc mượn server này để gọi vào mạng nội bộ của nó.
-
-    Nối thẳng tới IP vừa kiểm tra, để tên miền không kịp trỏ sang IP khác sau khi kiểm tra.
-    """
-
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        host = request.url.host
-        try:
-            found = await asyncio.get_running_loop().getaddrinfo(
-                host, request.url.port or 443, type=socket.SOCK_STREAM)
-        except OSError as exc:
-            raise httpx.ConnectError(f"Không tìm thấy {host}", request=request) from exc
-        error: httpx.TransportError = _BlockedAddress("Địa chỉ nội bộ", request=request)
-        request.extensions = {**request.extensions, "sni_hostname": host}
-        # localhost thường có cả ::1 lẫn 127.0.0.1 mà máy chủ chỉ mở một, nên thử lần lượt
-        for address in dict.fromkeys(a[4][0] for a in found if _is_allowed(a[4][0])):
-            request.url = request.url.copy_with(host=address)  # Header Host vẫn là tên miền ban đầu
-            try:
-                return await super().handle_async_request(request)
-            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
-                error = exc
-        raise error
-
-
 _client: httpx.AsyncClient | None = None
 
 
 def _http() -> httpx.AsyncClient:
     global _client
     if _client is None or _client.is_closed:
-        # Không theo chuyển hướng và không qua proxy: cả hai đều đi vòng được qua bước kiểm tra địa chỉ
+        # Không qua proxy vì sẽ đi vòng được qua bước kiểm tra địa chỉ
         _client = httpx.AsyncClient(
-            transport=_GuardedTransport(), trust_env=False, follow_redirects=False,
-            headers={"ngrok-skip-browser-warning": "1"})
+            transport=GuardedTransport(settings.allow_private_model_servers, max_bytes=MAX_RESPONSE_BYTES), trust_env=False, follow_redirects=False,
+            headers={"ngrok-skip-browser-warning": "1", "Accept-Encoding": "identity"})
     return _client
 
 
@@ -130,7 +92,7 @@ async def fetch_models(url: str, api_key: str) -> list[dict]:
                     body += part
                     if len(body) > MAX_LIST_BYTES:
                         raise ServerError("Danh sách model của máy chủ quá lớn")
-    except _BlockedAddress:
+    except BlockedAddress:
         raise ServerError(
             "Không được kết nối tới địa chỉ nội bộ. Nếu tự chạy ứng dụng trên máy mình, "
             "đặt ALLOW_PRIVATE_MODEL_SERVERS=true trong .env")
@@ -155,7 +117,7 @@ def _read_models(data: dict) -> list[dict]:
     for item in data["data"][:MAX_MODELS]:
         # vLLM và SGLang ghi max_model_len, llama.cpp ghi meta.n_ctx, nơi khác không ghi
         name, context = item["id"], item.get("max_model_len") or (item.get("meta") or {}).get("n_ctx")
-        if not isinstance(name, str) or not 0 < len(name) <= 200:
+        if not isinstance(name, str) or not 0 < len(name) <= 200 or "\0" in name:
             raise ValueError(name)
         models.append({"name": name, "context": context if isinstance(context, int) else DEFAULT_CONTEXT})
     if not models:
@@ -229,11 +191,14 @@ async def list_servers(user_id: str) -> list[dict]:
 
 async def connect(user_id: str, raw_url: str, api_key: str) -> dict:
     url, api_key = normalize_url(raw_url), api_key.strip()
+    full = ServerError(f"Mỗi tài khoản chỉ kết nối được {MAX_SERVERS} máy chủ, hãy gỡ bớt")
     if await repo.count_others(user_id, url) >= MAX_SERVERS:
-        raise ServerError(f"Mỗi tài khoản chỉ kết nối được {MAX_SERVERS} máy chủ, hãy gỡ bớt")
+        raise full
     if not api_key.isascii() or not api_key.isprintable():
         raise ServerError("API key không hợp lệ")
-    server = await repo.save_server(user_id, url, api_key, await fetch_models(url, api_key))
+    server = await repo.save_server(user_id, url, api_key, await fetch_models(url, api_key), MAX_SERVERS)
+    if server is None:
+        raise full
     status = _statuses[server.id] = _Status(None, time.monotonic())
     return _view(server, status)
 

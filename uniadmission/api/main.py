@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from uniadmission.api.deps import NO_CACHE
+from uniadmission.api.deps import NO_CACHE, RenewToken
 from uniadmission.api.routes import auth, chat, model_servers, pages
 from uniadmission.core.config import PACKAGE_DIR, settings
 from uniadmission.database.connection import engine, run_migrations
@@ -44,7 +44,12 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title="UniAdmission", lifespan=lifespan)
+app = FastAPI(
+    title="UniAdmission", lifespan=lifespan,
+    # Không có openapi.json thì /docs và /redoc cũng tắt theo
+    openapi_url="/openapi.json" if settings.is_development else None,
+)
+app.add_middleware(RenewToken)
 app.mount("/static", AppStaticFiles(directory=PACKAGE_DIR / "web" / "static"), name="static")
 for module in (pages, auth, chat, model_servers):
     app.include_router(module.router)

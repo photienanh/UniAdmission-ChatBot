@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     # Đăng nhập
     jwt_secret_key: str = Field(min_length=32)
     jwt_algorithm: str = "HS256"
-    jwt_duration: int = 3600
+    jwt_duration: int = 7 * 24 * 3600  # Giây không dùng tới thì phải đăng nhập lại; còn dùng thì được gia hạn
 
     # LLM: provider chính, các provider còn lại có key sẽ là dự phòng
     llm_provider: str = "openai"

@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
+from uniadmission.api import limits
 from uniadmission.api.deps import CurrentUser, reply
 from uniadmission.api.schemas import ChatRequest, SessionMessages, SessionOut
 from uniadmission.core.types import ModelInfo
@@ -38,6 +39,7 @@ async def chat(data: ChatRequest, user: CurrentUser) -> StreamingResponse:
     provider = await chat_service.find_provider(user.id, data.model_id)
     if provider is None:
         raise HTTPException(503, "Mô hình này hiện không khả dụng, vui lòng chọn mô hình khác")
+    limits.chat_by_user.take(user.id)
     events = chat_service.answer(
         user.id, data.session_id and str(data.session_id), data.text, provider)
 

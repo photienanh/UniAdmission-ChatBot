@@ -34,6 +34,7 @@ class User(Base):
     email: Mapped[str]
     password_hash: Mapped[str]
     full_name: Mapped[str]
+    token_version: Mapped[int] = mapped_column(default=0)
 
 
 class ChatSession(Base):

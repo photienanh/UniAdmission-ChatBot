@@ -11,6 +11,7 @@ import trafilatura
 from pydantic import Field
 
 from uniadmission.core.config import settings
+from uniadmission.core.net import GuardedTransport
 from uniadmission.database.repositories import universities as repo
 from uniadmission.llm import embeddings
 from uniadmission.tools.base import RunContext, Tool, ToolError
@@ -23,6 +24,9 @@ BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
 OFFICIAL_SUFFIXES = (".edu.vn", ".gov.vn")
 MAX_PAGE_CHARS = 12_000  # Phần đưa cho agent
 MAX_FETCHED_CHARS = 100_000
+MAX_PAGE_BYTES = 5_000_000
+MAX_REDIRECTS = 5
+PAGE_SECONDS = 15
 MAX_RESULTS = 8
 BRAVE_INTERVAL = 1.05
 _HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"}
@@ -145,11 +149,40 @@ def _is_official(url: str) -> bool:
 
 
 async def _fetch_text(url: str) -> str:
-    # Nhiều trang .edu.vn có chứng chỉ lỗi; ở đây chỉ đọc nội dung công khai nên bỏ qua kiểm tra
-    async with httpx.AsyncClient(timeout=10, headers=_HEADERS, follow_redirects=True, verify=False) as client:
-        response = await client.get(url)
-    if "html" not in response.headers.get("content-type", ""):
+    async with asyncio.timeout(PAGE_SECONDS):
+        page = await _download(url)
+    if not page:
         return ""
-    text = await asyncio.to_thread(
-        trafilatura.extract, response.content, url=url, include_tables=True, favor_recall=True)
+    text = await asyncio.to_thread(trafilatura.extract, page, url=url, include_tables=True, favor_recall=True)
     return (text or "")[:MAX_FETCHED_CHARS]
+
+
+async def _download(url: str) -> bytes:
+    """HTML của trang, cắt ở MAX_PAGE_BYTES. Trang tìm được có thể chuyển hướng tới bất cứ đâu, kể cả mạng nội bộ."""
+    # Nhiều trang .edu.vn có chứng chỉ lỗi; ở đây chỉ đọc nội dung công khai nên bỏ qua kiểm tra
+    async with httpx.AsyncClient(
+        transport=GuardedTransport(verify=False), trust_env=False, timeout=10,
+        # Các kiểu nén khác có thể bung một gói nhỏ thành hàng GB
+        headers={**_HEADERS, "Accept-Encoding": "gzip"},
+    ) as client:
+        request = client.build_request("GET", url)
+        # Tự theo chuyển hướng: httpx đọc hết nội dung của từng trang trung gian, không giới hạn được
+        for _ in range(MAX_REDIRECTS + 1):
+            response = await client.send(request, stream=True)
+            try:
+                if response.next_request is not None:
+                    request = response.next_request
+                    continue
+                if "html" not in response.headers.get("content-type", ""):
+                    return b""
+                if response.headers.get("content-encoding", "identity").lower() not in ("identity", "gzip"):
+                    return b""
+                page = bytearray()
+                async for part in response.aiter_bytes():
+                    page += part
+                    if len(page) >= MAX_PAGE_BYTES:
+                        break
+                return bytes(page[:MAX_PAGE_BYTES])
+            finally:
+                await response.aclose()
+    return b""

@@ -5,6 +5,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from uniadmission.api import limits
 from uniadmission.database.repositories import chats, users
 from uniadmission.llm import providers
 
@@ -116,7 +117,8 @@ async def test_models_are_listed_with_default_first(make_client):
     assert [m["id"] for m in models] == [MODEL, "deepseek:deepseek-flash"]
 
 
-async def test_concurrent_conversations_are_all_saved(make_client, llm):
+async def test_concurrent_conversations_are_all_saved(make_client, llm, monkeypatch):
+    monkeypatch.setattr(limits.chat_by_user, "limit", 20)
     client = await make_client("alice")
     results = await asyncio.wait_for(asyncio.gather(*(ask(client, text=f"câu {i}") for i in range(20))), 20)
     assert all(answer == "xin chào" for _, answer in results)
@@ -166,3 +168,22 @@ async def test_provider_request(monkeypatch, provider_id, path, expected, absent
     assert seen["path"] == path
     assert expected.items() <= seen["body"].items() and seen["body"]["stream"] is True
     assert not absent & seen["body"].keys()
+
+
+async def test_questions_are_limited_per_user(make_client, llm, monkeypatch):
+    alice, bob = await make_client("alice"), await make_client("bob")
+    for _ in range(10):
+        await ask(alice)
+    blocked = await alice.post("/chat", json=payload())
+    assert blocked.status_code == 429 and "10 câu" in blocked.json()["detail"]
+    await ask(bob)
+    monkeypatch.setattr(limits.chat_by_user, "seconds", 0)  # Như thể đã qua một phút
+    await ask(alice)
+
+
+async def test_nul_from_the_model_does_not_lose_the_answer(make_client, llm):
+    client = await make_client("alice")
+    llm.turns = ["xin\0 chào"]
+    data, _ = await ask(client)
+    messages = (await client.get(f"/session/{data['session_id']}/messages")).json()["messages"]
+    assert data["type"] == "done" and messages[1]["text"] == "xin chào"

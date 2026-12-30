@@ -102,7 +102,7 @@ uniadmission/
 ├── database/      connection, models, migrations/*.sql, repositories/
 ├── api/           ứng dụng FastAPI: main, routes/, schemas, deps
 ├── web/           giao diện: templates/, static/{css,js,img}
-├── core/          config (.env), security (JWT, mật khẩu), types
+├── core/          config (.env), security (JWT, mật khẩu), net (chặn gọi vào mạng nội bộ), types
 └── cli/           import_universities, migrate_sqlite
 data/
 ├── universities/  cả nước: scores.json (điểm chuẩn mới nhất), admissions.json (tuyển sinh, học phí từng ngành);

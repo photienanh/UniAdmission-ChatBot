@@ -1,7 +1,7 @@
 """Hội thoại và tin nhắn. Mọi hàm nhận user_id đều chỉ thấy dữ liệu của người đó."""
 
 from datetime import datetime, timezone
-from typing import Sequence
+from typing import Any, Sequence
 
 from sqlalchemy import Row, delete, exists, func, select, update
 
@@ -55,6 +55,17 @@ async def get_history(session_id: str) -> tuple[Sequence[Row], list[Source]]:
         return messages, [source for answer in list(sources)[::-1] for source in answer]
 
 
+def _without_nul(value: Any) -> Any:
+    """Bỏ ký tự NUL mà PostgreSQL không lưu được: model và trang web đều có thể trả về nó."""
+    if isinstance(value, str):
+        return value.replace("\0", "")
+    if isinstance(value, dict):
+        return {key: _without_nul(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_nul(item) for item in value]
+    return value
+
+
 async def add_exchange(
     session_id: str, question: str, answer: str, model_id: str,
     sources: list[Source], steps: list[Step], asked_at: datetime, ended: Ending = "",
@@ -65,7 +76,8 @@ async def add_exchange(
     async with session() as db:
         db.add_all([
             ChatMessage(role="user", text=question, created_at=asked_at, **common),
-            ChatMessage(role="bot", text=answer, sources=sources, steps=steps, created_at=answered_at,
+            ChatMessage(role="bot", text=_without_nul(answer), sources=_without_nul(sources),
+                        steps=_without_nul(steps), created_at=answered_at,
                         params={"ended": ended} if ended else {}, **common),
         ])
         await db.execute(update(ChatSession).where(ChatSession.id == session_id).values(updated_at=answered_at))

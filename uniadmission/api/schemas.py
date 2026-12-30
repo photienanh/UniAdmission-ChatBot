@@ -1,20 +1,31 @@
 """Dữ liệu vào và ra của API."""
 
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
 
 from uniadmission.core.types import Ending, ModelInfo, Source, Step
 
 
+def _storable(text: str) -> str:
+    if "\0" in text:
+        raise ValueError("Không được chứa ký tự NUL")  # PostgreSQL không lưu được
+    return text
+
+
+Text = Annotated[str, AfterValidator(_storable)]
+
+
 class LoginRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=100)
+    username: Text = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=256)
 
 
 class RegisterRequest(LoginRequest):
-    full_name: str = Field(min_length=1, max_length=1024)
+    password: str = Field(min_length=8, max_length=256)  # Tài khoản cũ có mật khẩu ngắn hơn vẫn đăng nhập được
+    full_name: Text = Field(min_length=1, max_length=1024)
     email: EmailStr
 
 
@@ -26,7 +37,7 @@ class DeleteAccountRequest(BaseModel):
 class ChatRequest(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
-    text: str = Field(min_length=1, max_length=20_000)
+    text: Text = Field(min_length=1, max_length=20_000)
     model_id: str
     session_id: UUID | None = None
 
@@ -59,7 +70,7 @@ class SessionMessages(BaseModel):
 
 
 class ModelServerRequest(BaseModel):
-    url: str = Field(min_length=1, max_length=500)
+    url: Text = Field(min_length=1, max_length=500)
     api_key: str = Field("", max_length=500)
 
 

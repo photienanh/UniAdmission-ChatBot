@@ -322,3 +322,56 @@ async def test_api_models_are_not_cut(make_client, llm, knowledge, monkeypatch):
     llm.turns = [[("lookup_universities", {"schools": ["UET"], "sections": ["diem_chuan"]})], "xong"]
     await ask(await make_client("alice"), model_id=MODEL)
     assert len(llm.received[1][-1].content) == 30_000
+
+
+async def test_server_limit_holds_for_simultaneous_connects(make_client, server):
+    client = await make_client("alice")
+    responses = await asyncio.gather(*(
+        client.post("/model-servers", json={"url": f"https://h{i}.example/v1"}) for i in range(15)))
+    codes = [r.status_code for r in responses]
+    assert (codes.count(201), codes.count(400)) == (model_servers.MAX_SERVERS, 5)
+    saved = (await client.get("/model-servers")).json()
+    assert len(saved) == model_servers.MAX_SERVERS
+    await connect(client, saved[0]["url"])  # Kết nối lại máy chủ đã có thì vẫn được
+
+
+async def test_endless_answer_is_cut(make_client, server, monkeypatch):
+    monkeypatch.setattr(base, "MAX_REPLY_CHARS", 10)
+    client = await make_client("alice")
+    model = (await connect(client))["models"][0]["id"]
+    server.turns = ["y" * 50]
+    data, answer = await ask(client, model_id=model)
+    assert answer == "y" * 10 and data["ended"] == "length"
+    [saved] = (await client.get(f"/session/{data['session_id']}/messages")).json()["messages"][1:]
+    assert saved["text"] == answer
+    # Lời gọi tool dài vô tận cũng bị dừng, không được chạy
+    server.turns = [[("search_universities", {"query": "z" * 50})]]
+    data, answer = await ask(client, model_id=model)
+    assert answer == "" and not [e for e in data["events"] if e["type"] == "step"]
+
+
+async def test_huge_or_compressed_responses_are_refused(real_http, monkeypatch):
+    monkeypatch.setattr(settings, "allow_private_model_servers", True)
+    monkeypatch.setattr(model_servers, "MAX_RESPONSE_BYTES", 10_000)
+    replies = {"/zip/models": (b"Content-Encoding: zstd\r\n", b"x"), "/big/models": (b"", b"x" * 50_000),
+               "/ok/models": (b"", json.dumps({"data": [{"id": QWEN}]}).encode())}
+    seen = []
+
+    async def handle(reader, writer):
+        head = (await reader.readuntil(b"\r\n\r\n")).decode()
+        seen.append(head.lower())
+        extra, body = replies[head.split(" ")[1]]
+        try:
+            writer.write(b"HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s" % (extra, len(body), body))
+            await writer.drain()
+            writer.close()
+        except ConnectionError:
+            pass
+
+    async with await asyncio.start_server(handle, "127.0.0.1", 0) as listener:
+        url = f"http://127.0.0.1:{listener.sockets[0].getsockname()[1]}"
+        assert (await model_servers.fetch_models(f"{url}/ok", ""))[0]["name"] == QWEN
+        for path in ("zip", "big"):
+            with pytest.raises(model_servers.ServerError):
+                await model_servers.fetch_models(f"{url}/{path}", "")
+    assert "accept-encoding: identity" in seen[0]
