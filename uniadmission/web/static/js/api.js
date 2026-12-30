@@ -15,7 +15,10 @@ export async function send(url, { method = 'GET', body, signal } = {}) {
     if (response.ok) return response;
 
     // Ở trang tài khoản, 401 nghĩa là sai mật khẩu
-    if (response.status === 401 && !document.getElementById('auth-form')) window.location.href = '/login';
+    if (response.status === 401 && !document.getElementById('auth-form')) {
+        const { pathname } = window.location;
+        window.location.href = pathname.startsWith('/chat/') ? `/login?next=${pathname}` : '/login';
+    }
     const { detail } = await response.json().catch(() => ({}));
     throw new Error(typeof detail === 'string' ? detail : 'Dữ liệu không hợp lệ');
 }

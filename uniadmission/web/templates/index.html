@@ -9,7 +9,8 @@
 {% endblock %}
 
 {% block body %}
-<div class="layout" id="layout">
+{# opening: JS đang tải cuộc trò chuyện trong địa chỉ, chưa hiện màn chào #}
+<div class="layout{% if opening %} opening{% endif %}" id="layout">
     <aside class="sidebar">
         <div class="sidebar-header">
             <a class="brand" href="{{ url_for('landing') }}"><img class="logo-mark" src="{{ url_for('static', path='img/logo.svg') }}" alt="">UniAdmission</a>

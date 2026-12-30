@@ -5,6 +5,9 @@ const form = document.getElementById('auth-form');
 const message = document.getElementById('form-message');
 const submit = form.querySelector('[type=submit]');
 const owl = document.getElementById('owl');
+// Đăng nhập xong thì về đúng cuộc trò chuyện đang mở dở. Chỉ nhận đúng dạng này để link lạ không dẫn sang trang khác
+const wanted = new URLSearchParams(window.location.search).get('next');
+const returnTo = form.dataset.endpoint === '/api/auth/login' && /^\/chat\/[0-9a-f-]{36}$/.test(wanted ?? '') ? wanted : null;
 const restingMood = owl.dataset.mood;
 
 function setMood(mood, move = '') {
@@ -62,7 +65,7 @@ form.addEventListener('submit', async event => {
         const { detail, next } = await request(form.dataset.endpoint, { method: 'POST', body });
         showMessage(detail, true);
         setMood(form.dataset.endpoint.endsWith('delete_account') ? 'sleepy' : 'cheer', 'hop');
-        setTimeout(() => { window.location.href = next; }, 1000);
+        setTimeout(() => { window.location.href = returnTo ?? next; }, 1000);
     } catch (error) {
         showMessage(error instanceof TypeError ? 'Không kết nối được, vui lòng thử lại.' : error.message);
         submit.disabled = false;

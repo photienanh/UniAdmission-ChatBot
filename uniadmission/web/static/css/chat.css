@@ -151,7 +151,9 @@
     padding: 12px 0 12px 16px;
     overflow: hidden;
     font-size: 14px;
+    color: var(--ink);
     text-align: left;
+    text-decoration: none;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -339,6 +341,10 @@
 
 .messages:not(:empty) + .welcome {
     display: none;
+}
+
+.opening .welcome {
+    visibility: hidden;
 }
 
 /* --- Màn chào --- */

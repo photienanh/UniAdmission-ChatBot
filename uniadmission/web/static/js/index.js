@@ -185,4 +185,5 @@ document.getElementById('logout').addEventListener('click', async () => {
 rotateWords(document.getElementById('pill'), () => document.hidden || document.getElementById('messages').childElementCount > 0);
 
 models.load();
+sessions.openFromPath();
 sessions.refresh();

@@ -1,5 +1,7 @@
 """Các trang HTML."""
 
+from uuid import UUID
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -7,6 +9,7 @@ from fastapi.templating import Jinja2Templates
 from uniadmission.api.deps import NO_CACHE, CurrentUser, current_user
 from uniadmission.core.config import PACKAGE_DIR
 from uniadmission.database.models import User
+from uniadmission.database.repositories import chats
 
 router = APIRouter(default_response_class=HTMLResponse, include_in_schema=False)
 templates = Jinja2Templates(PACKAGE_DIR / "web" / "templates")
@@ -49,3 +52,18 @@ async def chat(request: Request):
     if user is None:
         return RedirectResponse("/login")
     return _page(request, "index.html", current_user=user)
+
+
+@router.get("/chat/{session_id}", name="chat_session")
+async def chat_session(request: Request, session_id: str):
+    """Mở thẳng một cuộc trò chuyện. Link hỏng, đã xoá hay của người khác đều về trang chat mới."""
+    try:
+        session_id = str(UUID(session_id))
+    except ValueError:
+        return RedirectResponse("/chat")
+    user = await _signed_in_user(request)
+    if user is None:
+        return RedirectResponse(f"/login?next=/chat/{session_id}")
+    if await chats.get_session(session_id, user.id) is None:
+        return RedirectResponse("/chat")
+    return _page(request, "index.html", current_user=user, opening=True)

@@ -1,5 +1,6 @@
 import asyncio
 import json
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -69,6 +70,18 @@ async def test_cannot_use_session_of_other_user(make_client, llm):
     assert len(llm.received) == 1
     assert (await alice.delete(f"/session/{session_id}")).status_code == 200
     assert (await alice.get("/sessions")).json() == []
+
+
+async def test_each_session_has_its_own_page(make_client, llm):
+    alice, bob, guest = await make_client("alice"), await make_client("bob"), await make_client()
+    path = f"/chat/{(await ask(alice, text='câu hỏi'))[0]['session_id']}"
+    page = await alice.get(path)
+    assert page.status_code == 200 and "<html" in page.text
+    assert (await guest.get(path)).headers["location"] == f"/login?next={path}"
+    # Của người khác, không tồn tại hay viết sai đều về đoạn chat mới
+    for client, wrong in [(bob, path), (alice, f"/chat/{uuid4()}"), (alice, "/chat/abc")]:
+        response = await client.get(wrong)
+        assert response.status_code == 307 and response.headers["location"] == "/chat"
 
 
 async def test_model_error_is_reported_and_not_saved(make_client, llm):
