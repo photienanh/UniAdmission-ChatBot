@@ -7,9 +7,17 @@ const COLUMN = 870; // --column trong chat.css
 const PERCHES = '.message.user .message-text, .sources-button'; // Ngoài ô nhập, thả con cú trúng mấy thứ này thì nó đứng lên trên
 const FEET = .08; // Chân cách mép dưới của ảnh bao nhiêu phần chiều cao
 const SLEEP_AFTER = 60_000;
-const POSES = ['wave', 'read', 'cheer', 'hide', 'peek', 'sleepy', 'sleep', 'juggle-1', 'juggle-2', 'juggle-3'];
+const POSES = ['wave', 'read', 'cheer', 'hide', 'peek', 'sleepy', 'sleep', 'juggle-1', 'juggle-2', 'juggle-3',
+    'search-1', 'search-2', 'type-0', 'type-1', 'type-2'];
 const BALLS = [1, 2, 3].map(frame => `<img src="/static/img/owl-juggle-${frame}.webp" alt="">`).join('') + '<span></span>'.repeat(3);
-const MOVES = ['breathe', 'hop', 'spin', 'wiggle', 'look', 'read', 'dizzy'];
+const frames = names => names.map(name => `<img src="/static/img/owl-${name}.webp" alt="">`).join('');
+const PROPS = {
+    balls: ['balls', BALLS],
+    zzz: ['zzz', '<span>z</span><span>z</span><span>z</span>'],
+    search: ['frames search', frames(['search-1', 'search-2'])],
+    write: ['frames write', frames(['type-0', 'type-1', 'type-2'])],
+};
+const MOVES = ['breathe', 'hop', 'spin', 'wiggle', 'look', 'read', 'dizzy', 'puzzled'];
 const LINES = [
     'Nhớ cho mình biết tổ hợp môn nhé!', 'Điểm chuẩn mỗi năm một khác đó.', 'Hỏi theo tỉnh cũng được nha.',
     'Nguồn ở nút vàng dưới câu trả lời ấy.', 'Đừng chọc, mình đang học bài!', 'Học phí cũng nên hỏi trước nhé.',
@@ -83,8 +91,7 @@ class Owl {
             this.clear();
             this.pose(pose);
             this.move(move);
-            if (extra === 'balls') this.prop('balls', BALLS);
-            else if (extra === 'zzz') this.prop('zzz', '<span>z</span><span>z</span><span>z</span>');
+            if (PROPS[extra]) this.prop(...PROPS[extra]);
             else if (extra) this.say(extra);
             await wait(time);
             if (turn !== this.turn) return false;
@@ -92,6 +99,25 @@ class Owl {
         this.busy = false;
         this.rest();
         return true;
+    }
+
+    // Đập một cánh xuống bàn phím, trái phải luân phiên
+    tap() {
+        let keys = this.button.querySelector('.keys');
+        if (!keys) {
+            this.turn++; // Cắt ngang trò đang diễn
+            this.busy = true;
+            this.clear();
+            this.pose('wave');
+            this.button.classList.remove(...MOVES);
+            keys = this.prop('frames keys', frames(['type-0', 'type-1', 'type-2']));
+        }
+        this.side = this.side === 1 ? 2 : 1;
+        const show = index => [...keys.children].forEach((image, i) => image.classList.toggle('on', i === index));
+        keys.classList.remove('listening');
+        show(this.side);
+        clearTimeout(this.lift);
+        this.lift = setTimeout(() => show(0), 95);
     }
 
     poke() {
@@ -123,6 +149,17 @@ function landing(fall) {
     return [['sleepy', 'spin', 1000], ['sleepy', 'dizzy', 1900, pick(['Cao quá trời ơi!', 'Thấy toàn sao...', 'Tưởng biết bay chứ!'])], ['cheer', 'hop', 1100]];
 }
 
+// Kể điểm của mình mà chưa nói tổ hợp hay kỳ thi nào. Chỉ dò chữ nên có thể sót
+export function missingCombination(text) {
+    const line = text.normalize('NFC').toLowerCase();
+    const score = line.match(/(?:^|\s)(\d{1,2}(?:[.,]\d+)?)\s*(?:điểm|đ)(?=[\s,.?!]|$)/);
+    if (!score) return false;
+    const value = parseFloat(score[1].replace(',', '.'));
+    return value >= 10 && value <= 30
+        && /(?:^|\s)(?:em|mình|tôi|tớ|cháu|con|được|đạt)(?=[\s,.?!]|$)/.test(line)
+        && !/(?:^|[^a-z0-9])[a-z]\d{2}(?![0-9])|khối|tổ hợp|đánh giá|đgnl|đgtd|hsa|tsa|học bạ/.test(line);
+}
+
 export function setupPet() {
     const chat = document.getElementById('chat');
     const messages = document.getElementById('messages');
@@ -143,6 +180,7 @@ export function setupPet() {
     let place = '';
     let perch = null; // Đang đứng trên tin nhắn hay nút nguồn nào: { element, left }
     let waiting = null; // Mỗi câu hỏi một khoá riêng, để hai câu liền nhau không diễn chồng lên nhau
+    let writing = false; // Đang ra chữ hay còn đang tra cứu
     let lastActive = Date.now();
 
     POSES.forEach(name => { new Image().src = `/static/img/owl-${name}.webp`; });
@@ -166,7 +204,7 @@ export function setupPet() {
         spot.style.setProperty('--size', `${size}px`);
         if (place === 'composer') {
             spot.style.left = `${(width + column) / 2 - size - 26}px`;
-            spot.style.bottom = `${chat.getBoundingClientRect().bottom - form.getBoundingClientRect().top - size * .42}px`;
+            spot.style.bottom = `${chat.getBoundingClientRect().bottom - form.getBoundingClientRect().top - size * (waiting ? .04 : .42)}px`;
         } else {
             spot.style.left = `${place === 'left' ? (side - size) / 2 : width - (side + size) / 2}px`;
             spot.style.bottom = '6px';
@@ -313,22 +351,32 @@ export function setupPet() {
         if (!waiting) small.act([['cheer', 'hop', 1100]]);
     }
 
-    // Trò lặp tới khi có câu trả lời
+    // Trò lặp tới khi có câu trả lời: soi kính lúp lúc tra cứu, gõ phím lúc ra chữ
     async function waitForAnswer() {
         const mine = waiting = Symbol();
         if (!isUp()) await up(pick(['left', 'right']));
+        else if (!writing) await small.act([['cheer', 'hop', 1000]]);
         while (waiting === mine && !hidden) {
-            if (!await small.act([['cheer', 'breathe', 4500, 'balls']])) await wait(1500);
+            if (!await small.act([['wave', 'breathe', 5200, writing ? 'write' : 'search']])) await wait(1500);
         }
         if (!waiting && !small.busy && !room().wide) down(); // Trả lời xong trước khi kịp trồi lên
     }
 
-    // Gọi từ index.js: 'waiting' lúc gửi câu hỏi, 'done' hoặc 'failed' lúc xong
+    // Gọi từ index.js: 'waiting' lúc gửi câu hỏi, 'writing' và 'searching' khi đổi giữa ra chữ và tra cứu,
+    // 'done' hoặc 'failed' lúc xong
     async function react(event) {
         lastActive = Date.now();
         if (still) return;
         if (event === 'waiting') {
+            forgetDraft();
+            writing = false;
             waitForAnswer();
+            return;
+        }
+        if (event === 'writing' || event === 'searching') {
+            if (!waiting || writing === (event === 'writing')) return;
+            writing = event === 'writing';
+            waitForAnswer(); // Khoá mới nên vòng lặp cũ tự dừng
             return;
         }
         waiting = null;
@@ -453,10 +501,98 @@ export function setupPet() {
         else down(); // Khung chat vừa hẹp lại, ví dụ khi mở ngăn nguồn
     }).observe(chat);
 
-    // Đang gõ thì nhìn vào chữ
+    // --- Người dùng gõ câu hỏi: gõ phím theo ---
+    const MASHING = 24, MASHING_WINDOW = 1600; // Bấy nhiêu lần thêm chữ trong bấy nhiêu ms là gõ dồn dập
+    let longest = 0; // Câu đang soạn từng dài nhất bao nhiêu, để biết là vừa bị xoá hết
+    let reminded = false;
+    let strokes = [];
+    let calmUntil = 0;
+    let reacting = false;
+    let pause;
+
+    function forgetDraft() {
+        clearTimeout(pause);
+        longest = 0;
+        reminded = false;
+        strokes = [];
+    }
+
+    // Con cú đang rảnh để phản ứng theo người dùng; không có thì trả về null
+    function audience() {
+        const owl = chatting() ? small : big;
+        const moving = owl.button.classList.contains('held') || owl.button.style.pointerEvents === 'none';
+        return still || hidden || waiting || moving || (owl === small && !isUp()) ? null : owl;
+    }
+
+    async function interrupt(owl, steps) {
+        clearTimeout(pause);
+        reacting = true;
+        await owl.act(steps);
+        reacting = false;
+    }
+
+    // Ngừng gõ: nghiêng đầu chờ, nhắc nếu câu hỏi thiếu tổ hợp, lâu nữa thì cất bàn phím
+    function listen(owl, text) {
+        const keys = owl.button.querySelector('.keys');
+        if (!keys) return;
+        keys.classList.add('listening');
+        if (!reminded && missingCombination(text)) {
+            reminded = true;
+            owl.say('Cho mình biết tổ hợp nữa nhé!');
+        }
+        pause = setTimeout(() => {
+            if (!keys.isConnected) return;
+            owl.busy = false;
+            owl.rest();
+        }, 5000);
+    }
+
+    form.addEventListener('beforeinput', event => { longest = Math.max(longest, event.target.value.length); });
     form.addEventListener('input', event => {
+        const text = event.target.value;
         const box = event.target.getBoundingClientRect();
-        lookAt(box.left + Math.min(event.target.value.length * 8, box.width), box.bottom - 16);
+        lookAt(box.left + Math.min(text.length * 8, box.width), box.bottom - 16);
+
+        const now = Date.now();
+        const erased = !text.trim() && longest >= 6;
+        if (event.inputType?.startsWith('insert')) strokes = [...strokes.filter(time => now - time < MASHING_WINDOW), now];
+        if (!text.trim()) forgetDraft();
+        const owl = audience();
+        if (!owl) return;
+        if (erased) {
+            interrupt(owl, [['wave', 'puzzled', 2400, 'Ơ, sao xoá rồi?']]);
+            return;
+        }
+        if (reacting) return;
+        if (strokes.length >= MASHING && now > calmUntil) {
+            strokes = [];
+            calmUntil = now + 15_000;
+            interrupt(owl, [['sleepy', 'dizzy', 2400, 'Từ từ thôi, chóng mặt quá...']]);
+            return;
+        }
+        clearTimeout(pause);
+        owl.tap();
+        pause = setTimeout(() => listen(owl, text), 1600);
+    });
+
+    // Nhập API key: che mắt, thỉnh thoảng ti hí
+    const secret = document.getElementById('server-key');
+    secret.addEventListener('focus', async () => {
+        const owl = audience();
+        if (!owl) return;
+        clearTimeout(pause);
+        let line = 'Mình không nhìn đâu!';
+        while (document.activeElement === secret && audience() === owl) {
+            if (!await owl.act([['hide', 'breathe', 3200, line], ['hide', 'breathe', 2600], ['peek', 'breathe', 700]])) return;
+            line = '';
+        }
+    });
+    secret.addEventListener('blur', () => {
+        const owl = audience();
+        if (!owl || !/owl-(hide|peek)/.test(owl.image.src)) return;
+        owl.turn++;
+        owl.busy = false;
+        owl.rest();
     });
 
     // Người dùng quay lại thì dậy

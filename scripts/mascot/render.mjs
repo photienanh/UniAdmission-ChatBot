@@ -1,6 +1,6 @@
 import {spawn} from 'child_process';import fs from 'fs';
 // Render con cú ra PNG nền trong: node render.mjs <kích thước> <khử răng cưa> <tên> <dáng...>, ví dụ: node render.mjs 1280 4 owl 0 1 2 3 4 5 6 7 8 9
-// Dáng: 0 vẫy cánh, 1 buồn ngủ, 2 mừng, 3 che mắt, 4 đọc sách, 5 nhìn trộm, 6 ngủ, 7 8 9 tung hứng (cánh trái cao, ngang nhau, cánh phải cao)
+// Dáng: 0 vẫy cánh, 1 buồn ngủ, 2 mừng, 3 che mắt, 4 đọc sách, 5 nhìn trộm, 6 ngủ, 7 8 9 tung hứng (cánh trái cao, ngang nhau, cánh phải cao), 10 11 soi kính lúp (trước mắt, hạ xuống), 12 13 14 gõ phím (hai cánh nhấc, đập trái, đập phải)
 // Dáng "gaze": một ảnh gồm 9 cột x 5 hàng, cột là đầu và mắt quay từ trái sang phải, hàng là từ ngước lên tới cúi xuống
 const [,,S,AA,out,...poses]=process.argv,port=9400+Math.floor(Math.random()*90),frag=fs.readFileSync('owl.frag','utf8');
 const c=spawn('google-chrome',['--headless=new','--use-angle=gl-egl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader','--remote-debugging-port='+port,'--user-data-dir='+(process.env.TMPDIR||'/tmp')+'/owl-prof'+port,'about:blank'],{stdio:'ignore'});

@@ -71,6 +71,7 @@
 .owl-toy.look > img { animation: look 2.6s ease-in-out; }
 .owl-toy.read > img { animation: nod 1.7s ease-in-out infinite; }
 .owl-toy.dizzy > img { animation: dizzy 1.6s ease-in-out; }
+.owl-toy.puzzled > img { animation: puzzled 2.4s var(--out); }
 
 @keyframes breathe { 50% { transform: scale(1.02, .975); } }
 @keyframes dangle { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
@@ -80,6 +81,7 @@
 @keyframes look { 15%, 40% { transform: rotate(-9deg) translateX(-5%); } 55%, 85% { transform: rotate(9deg) translateX(5%); } }
 @keyframes nod { 50% { transform: rotate(3deg) translateY(2%); } }
 @keyframes dizzy { 20% { transform: rotate(-14deg); } 40% { transform: rotate(12deg); } 60% { transform: rotate(-9deg); } 80% { transform: rotate(5deg); } }
+@keyframes puzzled { 12%, 45% { transform: rotate(-11deg); } 57%, 88% { transform: rotate(9deg); } }
 
 /* Lời thoại */
 .bubble {
@@ -104,6 +106,20 @@
 
 @keyframes bubble-in { from { opacity: 0; transform: translateX(calc(-50% + var(--shift, 0px))) translateY(14px) scale(.6); } }
 
+/* Màn chào: phía trên con cú sát thanh tiêu đề nên lời thoại nằm bên cạnh */
+.welcome-owl .bubble {
+    top: 0;
+    bottom: auto;
+    left: 90%;
+    max-width: min(190px, 50vw - 64px);
+    border-bottom-left-radius: 5px;
+    transform: none;
+    transform-origin: 0 100%;
+    animation-name: bubble-side;
+}
+
+@keyframes bubble-side { from { opacity: 0; transform: translateX(-14px) scale(.6); } }
+
 /* Ngủ */
 .zzz span {
     position: absolute;
@@ -122,7 +138,7 @@
 
 /* Tung hứng: ba khung hình cánh thay nhau, khớp với lúc bóng rời và rơi vào cánh.
    Một quả bay hết vòng trái - phải - trái trong 2.1s, mỗi cánh ném một lần trong 0.7s */
-.owl-toy:has(.balls) > img {
+.owl-toy:has(.balls, .frames) > img {
     opacity: 0;
 }
 
@@ -171,3 +187,50 @@
     86% { transform: translateY(32%); animation-timing-function: ease-in-out; }
     100% { transform: none; }
 }
+
+/* Trò nhiều khung hình: các ảnh chồng sẵn lên nhau, chỉ hiện một ảnh nên không bị nháy */
+.frames {
+    position: absolute;
+    inset: 0;
+    transform-origin: 50% 92%;
+    pointer-events: none;
+}
+
+.frames img {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+}
+
+/* Gõ theo người dùng: js bật từng khung */
+.keys {
+    transition: transform .4s var(--spring);
+}
+
+.keys img.on {
+    opacity: 1;
+}
+
+.keys.listening {
+    transform: rotate(-6deg);
+}
+
+/* Soi kính lúp: đưa lên mắt rồi hạ xuống soi */
+.search { animation: inspect 2.6s ease-in-out infinite; }
+.search img { animation: 2.6s step-end infinite; }
+.search img:nth-child(1) { animation-name: lens-up; }
+.search img:nth-child(2) { animation-name: lens-down; }
+
+@keyframes lens-up { 0% { opacity: 1; } 56% { opacity: 0; } }
+@keyframes lens-down { 0% { opacity: 0; } 56% { opacity: 1; } }
+@keyframes inspect { 28% { transform: rotate(-5deg) translateX(-3%); } 76% { transform: rotate(5deg) translateX(3%); } }
+
+/* Gõ câu trả lời */
+.write img { animation: .44s step-end infinite; }
+.write img:nth-child(1) { animation-name: hands-up; }
+.write img:nth-child(2) { animation-name: hit-left; }
+.write img:nth-child(3) { animation-name: hit-right; }
+
+@keyframes hands-up { 0% { opacity: 0; } 28% { opacity: 1; } 50% { opacity: 0; } 78% { opacity: 1; } }
+@keyframes hit-left { 0% { opacity: 1; } 28% { opacity: 0; } }
+@keyframes hit-right { 0% { opacity: 0; } 50% { opacity: 1; } 78% { opacity: 0; } }

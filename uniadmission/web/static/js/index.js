@@ -114,9 +114,11 @@ async function ask(text, message) {
                 renderSteps(stepsElement, steps, true);
                 if (message.isConnected) followEnd();
             } else if (event.type === 'text') {
+                if (message.isConnected) pet.react('writing');
                 typewriter.write(event.text);
             } else if (event.type === 'discard') {
                 typewriter.clear();
+                if (message.isConnected) pet.react('searching');
             } else {
                 result = event;
             }

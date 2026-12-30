@@ -4,6 +4,7 @@
     --sidebar: 280px;
     --sky: linear-gradient(180deg, #cfe2fb, #e4effd);
     --column: 870px;
+    --header: 64px;
 }
 
 .layout {
@@ -320,6 +321,12 @@
     scrollbar-width: thin;
 }
 
+/* Màn chào vẽ được lên phía sau thanh tiêu đề, để con cú nhảy hay bị nhấc lên không bị cắt */
+.chat-scroll:has(> .messages:empty) {
+    margin-top: calc(-1 * var(--header));
+    padding-top: var(--header);
+}
+
 .messages {
     width: 100%;
     max-width: var(--column);
@@ -436,7 +443,7 @@
 
 @keyframes pop { from { opacity: 0; transform: translateY(16px) scale(.98); } }
 
-/* Con cú cạnh câu trả lời: đọc sách lúc tra cứu, buồn khi có lỗi, xong thì thu lại thành logo */
+/* Con cú cạnh câu trả lời: soi kính lúp lúc tra cứu, gõ phím lúc ra chữ, buồn khi có lỗi, xong thì thu lại thành logo */
 .message.bot {
     padding-left: 60px;
 }
@@ -457,8 +464,12 @@
     top: -14px;
     width: 84px;
     height: 84px;
-    background-image: url(/static/img/owl-read.webp);
+    background-image: url(/static/img/owl-search-1.webp);
     animation: reading 1.6s ease-in-out infinite;
+}
+
+.message.bot.pending:has(.message-text:not(:empty))::before {
+    background-image: url(/static/img/owl-type-0.webp);
 }
 
 .message.bot.failed::before {
@@ -1165,6 +1176,10 @@
 
 /* --- Điện thoại: thanh bên nổi lên trên và đóng sẵn --- */
 @media (max-width: 768px) {
+    :root {
+        --header: 56px;
+    }
+
     .sidebar {
         position: fixed;
         inset: 0 auto 0 0;
