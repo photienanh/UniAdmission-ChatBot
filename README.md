@@ -164,6 +164,8 @@ Model nhỏ chạy cùng agent với model API, chỉ khác là agent phải tí
 3. Thêm secret `NGROK_KEY` ([authtoken ngrok](https://dashboard.ngrok.com)) và `MODEL_API_KEY` (chuỗi bí mật tự đặt).
 4. Run All, đợi khoảng 15 phút, dán địa chỉ và key ở cell cuối vào UniAdmission, rồi chọn model `Qwen3-8B-LoRA`.
 
+Notebook trộn LoRA vào model gốc trước khi chạy vì để riêng thì chậm hơn khoảng 40%. Mỗi lần chỉ có một model: muốn chạy bản gốc thì đặt `USE_LORA = False`.
+
 Tài khoản ngrok miễn phí có một tên miền cố định, nên những lần sau chỉ cần chạy lại notebook. Lý do của từng cấu hình vLLM ghi trong notebook.
 
 ### Fine-tune Qwen3-8B
