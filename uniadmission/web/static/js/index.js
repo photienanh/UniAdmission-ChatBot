@@ -1,7 +1,7 @@
 // Trang chat: nối thanh bên, danh sách mô hình và khung tin nhắn với nhau
 import { readEvents, renderSteps, Typewriter } from "/static/js/agent.js";
 import { request, send } from "/static/js/api.js";
-import { addMessage, addSources, clearMessages, markEnded, scrollToEnd } from "/static/js/messages.js";
+import { addMessage, addSources, clearMessages, followEnd, markEnded } from "/static/js/messages.js";
 import { setupModels } from "/static/js/models.js";
 import { setupSessions } from "/static/js/sessions.js";
 
@@ -87,7 +87,7 @@ function submit(text) {
 async function ask(text, message) {
     const stepsElement = message.querySelector('.steps');
     const typewriter = new Typewriter(message.querySelector('.message-text'), () => {
-        if (message.isConnected) scrollToEnd();
+        if (message.isConnected) followEnd();
     });
     const steps = [];
     const controller = new AbortController();
@@ -105,7 +105,7 @@ async function ask(text, message) {
             } else if (event.type === 'step') {
                 steps[event.id] = event;
                 renderSteps(stepsElement, steps, true);
-                if (message.isConnected) scrollToEnd();
+                if (message.isConnected) followEnd();
             } else if (event.type === 'text') {
                 typewriter.write(event.text);
             } else if (event.type === 'discard') {

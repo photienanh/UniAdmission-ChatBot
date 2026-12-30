@@ -8,8 +8,39 @@ const ENDINGS = { length: 'Câu trả lời dài quá giới hạn nên bị ng�
 const container = document.getElementById('messages');
 const scroller = document.getElementById('chat-scroll');
 
+// Người dùng lướt lên thì thôi bám theo cuối, lướt về lại cuối thì bám tiếp.
+// Nghe thẳng thao tác lướt: nếu chỉ so vị trí cuộn thì chữ mới có thể kéo xuống trước khi kịp nhận ra
+let following = true;
+let lastTop = 0;
+let touchY = 0;
+const release = () => { following = false; };
+
+scroller.addEventListener('wheel', event => { if (event.deltaY < 0) release(); }, { passive: true });
+scroller.addEventListener('touchstart', event => { touchY = event.touches[0].clientY; }, { passive: true });
+scroller.addEventListener('touchmove', event => {
+    if (event.touches[0].clientY > touchY) release();
+    touchY = event.touches[0].clientY;
+}, { passive: true });
+scroller.addEventListener('keydown', event => {
+    if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) release();
+});
+scroller.addEventListener('scroll', () => {
+    const top = scroller.scrollTop;
+    const left = scroller.scrollHeight - scroller.clientHeight - top;
+    if (top < lastTop && left >= 1) release(); // Kéo thanh cuộn
+    else if (top > lastTop && left < 40) following = true;
+    lastTop = top;
+}, { passive: true });
+
 export function scrollToEnd() {
+    following = true;
     scroller.scrollTop = scroller.scrollHeight;
+    lastTop = scroller.scrollTop; // Để sự kiện scroll do chính mình gây ra không bị coi là người dùng lướt
+}
+
+// Dùng khi câu trả lời đang dài ra
+export function followEnd() {
+    if (following) scrollToEnd();
 }
 
 export function clearMessages() {
