@@ -192,4 +192,6 @@ async def test_scanned_pdf_falls_back_to_deepseek(site, reader):
     reader.failing, reader.calls[:] = {"openrouter"}, []
     assert "| Luật | 27.5 |" in await web.read_page(url=url).run(ctx)  # Lần hỏng trước không được lưu
     assert reader.calls == ["openrouter", "deepseek"]
-    assert ctx.usage[web.SCAN_READER] == {"calls": 4, "measured": 1, "input": 100, "cached": 0, "output": 10}
+    used = ctx.usage[web.SCAN_READER]
+    assert used.pop("cost") in (pytest.approx(21e-6), pytest.approx(42e-6))  # Giờ thường hoặc giờ cao điểm
+    assert used == {"calls": 4, "measured": 1, "input": 100, "cached": 0, "output": 10}

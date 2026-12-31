@@ -16,7 +16,6 @@ import random
 import re
 from collections import Counter
 from dataclasses import asdict
-from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import text
@@ -27,14 +26,13 @@ from uniadmission.core.types import GenerationParams
 from uniadmission.database.connection import engine, session
 from uniadmission.database.models import University
 from uniadmission.database.repositories import universities
+from uniadmission.llm import providers
 
 DATA = Path(__file__).with_name("data")
 QUESTIONS, RAW, TRAIN = DATA / "questions.jsonl", DATA / "raw.jsonl", DATA / "train.jsonl"
 REJECTED, REVIEW = DATA / "rejected.jsonl", DATA / "review.md"
 EVAL = Path(__file__).with_name("eval_questions.json")
 
-# USD mỗi triệu token (đầu vào mới, đầu vào có trong cache, đầu ra) ngoài giờ cao điểm; giờ cao điểm gấp đôi
-PRICES = (0.15, 0.003, 0.6)
 BATCH = 10
 SIMILAR = 0.7  # Câu hỏi trùng từng này số từ với bộ chấm điểm thì bỏ
 MAX_REVIEW = 50
@@ -61,10 +59,7 @@ Trả về DUY NHẤT một mảng JSON, mỗi phần tử là {"id": số, "tin
 
 
 def price(input_tokens: int, cached: int, output: int) -> float:
-    now = datetime.now(timezone.utc)
-    peak = now.weekday() < 5 and (1 <= now.hour < 4 or 6 <= now.hour < 10)
-    new, hit, out = PRICES
-    return ((input_tokens - cached) * new + cached * hit + output * out) / 1e6 * (2 if peak else 1)
+    return providers.PROVIDERS["deepseek"].price(input_tokens, cached, output)
 
 
 def read(path: Path) -> list[dict]:

@@ -11,6 +11,7 @@ from langchain_core.messages import HumanMessage
 
 from uniadmission.core.types import GenerationParams, Usage
 from uniadmission.llm.providers import PROVIDERS, LLMProvider
+from uniadmission.llm.usage import add_reply
 
 logger = logging.getLogger(__name__)
 
@@ -40,11 +41,7 @@ async def read_page(jpeg: bytes, used: Usage) -> str:
             logger.warning("%s không đọc được ảnh: %s", provider.id, exc)
             error = exc
             continue
-        if usage := reply.usage_metadata:
-            used["measured"] += 1
-            used["input"] += usage["input_tokens"]
-            used["cached"] += (usage.get("input_token_details") or {}).get("cache_read") or 0
-            used["output"] += usage["output_tokens"]
+        add_reply(used, provider, reply)
         text = str(reply.text).strip()
         if text:
             return f"{text}\n{CUT}" if reply.response_metadata.get("finish_reason") == "length" else text

@@ -39,7 +39,7 @@ test: db ## Chạy test
 eval-rag: db ## Đo chất lượng tìm kiếm trên kho dữ liệu
 	@$(BIN)/python -m tests.rag.evaluate
 
-usage: db ## Xem số token đã dùng: make usage DAYS=7
+usage: db ## Xem số token và tiền đã dùng: make usage DAYS=7
 	@$(BIN)/python -m uniadmission.cli.usage --days $(or $(DAYS),30)
 
 backup: db ## Sao lưu database vào data/backups/

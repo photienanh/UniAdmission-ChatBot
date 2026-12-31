@@ -52,7 +52,7 @@ class State(TypedDict, total=False):
 
 async def plan(state: State, runtime: Runtime[RunContext]) -> State:
     count = SERVER_QUERIES if _small(runtime.context) else QUERIES
-    text = await _ask(prompts.WEB_PLAN.format(task=state["task"], count=count), SHORT_PARAMS, runtime.context)
+    text = await _ask("từ khoá", prompts.WEB_PLAN.format(task=state["task"], count=count), SHORT_PARAMS, runtime.context)
     lines = [_BULLET.sub("", line).strip(' "“”*`') for line in text.splitlines()]
     queries = list(dict.fromkeys(line[:MAX_QUERY_CHARS] for line in lines if line))[:count]
     return {"queries": queries or [state["task"][:MAX_QUERY_CHARS]]}
@@ -77,7 +77,7 @@ async def pick(state: State, runtime: Runtime[RunContext]) -> State:
     results = "\n".join(
         f"{i}. {r['title']}\n   {r['url']}\n   {(r.get('description') or '')[:MAX_DESCRIPTION]}"
         for i, r in enumerate((ctx.web_results[url] for url in urls), 1))
-    text = await _ask(prompts.WEB_PICK.format(task=state["task"], results=results, count=count), SHORT_PARAMS, ctx)
+    text = await _ask("chọn trang", prompts.WEB_PICK.format(task=state["task"], results=results, count=count), SHORT_PARAMS, ctx)
     chosen = [urls[int(n) - 1] for n in re.findall(r"\b\d{1,2}\b", text) if 0 < int(n) <= len(urls)]
     return {"urls": list(dict.fromkeys([*chosen, *urls]))}
 
@@ -106,7 +106,7 @@ async def write(state: State, runtime: Runtime[RunContext]) -> State:
     may_read = files and state["rounds"] < MAX_ROUNDS and time.monotonic() < ctx.deadline
     ask = (prompts.WEB_FILE_ASK.format(count=_files(ctx)) if may_read else "") + prompts.WEB_REPORT_ASK
     evidence = "\n\n".join(parts) or "(Không tìm được trang nào)"
-    text = await _ask(prompts.WEB_REPORT.format(task=state["task"], evidence=evidence, ask=ask), REPORT_PARAMS, ctx)
+    text = await _ask("báo cáo", prompts.WEB_REPORT.format(task=state["task"], evidence=evidence, ask=ask), REPORT_PARAMS, ctx)
     # Chỉ nhận URL có trong trang đã đọc: model không được tự chọn địa chỉ
     if may_read and (urls := [url for url in _READ.findall(text) if url in files]):
         return {"urls": list(dict.fromkeys(urls))}
@@ -148,8 +148,9 @@ class research_web(Tool):
         return (await GRAPH.ainvoke({"task": self.task}, context=own))["report"]
 
 
-async def _ask(request: str, params: GenerationParams, ctx: RunContext) -> str:
-    return await ask_once(NAME, [SystemMessage(prompts.web_researcher()), HumanMessage(request)], params, ctx)
+async def _ask(part: str, request: str, params: GenerationParams, ctx: RunContext) -> str:
+    """`part`: tên bước trong thống kê token."""
+    return await ask_once(f"{NAME}: {part}", [SystemMessage(prompts.web_researcher()), HumanMessage(request)], params, ctx)
 
 
 async def _search(tool: search_web, ctx: RunContext) -> list[dict]:

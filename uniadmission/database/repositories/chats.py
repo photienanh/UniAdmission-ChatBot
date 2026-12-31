@@ -8,6 +8,7 @@ from sqlalchemy import Row, delete, exists, func, select, update
 from uniadmission.core.types import Ending, Source, Step, Usage
 from uniadmission.database.connection import session
 from uniadmission.database.models import ChatMessage, ChatSession
+from uniadmission.llm.usage import total_cost
 
 TITLE_LENGTH = 50
 ANSWERS_WITH_SOURCES = 2
@@ -78,7 +79,7 @@ async def add_exchange(
         db.add_all([
             ChatMessage(role="user", text=question, created_at=asked_at, **common),
             ChatMessage(role="bot", text=_without_nul(answer), sources=_without_nul(sources),
-                        steps=_without_nul(steps), usage=usage, created_at=answered_at,
+                        steps=_without_nul(steps), usage=usage, cost_usd=total_cost(usage), created_at=answered_at,
                         params={"ended": ended} if ended else {}, **common),
         ])
         await db.execute(update(ChatSession).where(ChatSession.id == session_id).values(updated_at=answered_at))

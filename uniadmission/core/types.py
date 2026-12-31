@@ -35,6 +35,7 @@ class Usage(TypedDict):
     input: int  # Gồm cả phần cache
     cached: int
     output: int
+    cost: float | None  # USD, None nếu không rõ giá
 
 
 class ModelInfo(TypedDict):

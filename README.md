@@ -81,7 +81,7 @@ Các biến hay dùng trong `.env`, giải thích đầy đủ nằm trong `.env
 | `make stop` | Dừng database, giữ nguyên dữ liệu |
 | `make import` | Nạp lại dữ liệu các trường |
 | `make backup` | Sao lưu database vào `data/backups/` |
-| `make usage` | Xem số token đã dùng |
+| `make usage` | Xem số token và tiền API đã dùng |
 | `make test` · `make eval-rag` | Chạy test · đo chất lượng tìm kiếm |
 
 Cập nhật code xong chỉ cần `make run`: thư viện mới và thay đổi database được tự áp dụng.
@@ -305,7 +305,7 @@ uniadmission/
 ├── agents/        base (vòng lặp agent), orchestrator, web_researcher (graph tìm web), history (chọn phần hội thoại gửi lại), prompts
 ├── tools/         base (khung tool), universities (kho dữ liệu), web (Brave, đọc trang), pdf, cache (nhớ tạm),
 │                  excerpt (rút gọn theo câu hỏi), schools và provinces (nhận diện tên trường, tỉnh)
-├── llm/           providers (các model và dự phòng), ocr (đọc PDF scan), embeddings (multilingual-e5-small)
+├── llm/           providers (các model, bảng giá và dự phòng), usage (cộng token và tiền), ocr (đọc PDF scan), embeddings (multilingual-e5-small)
 ├── rag/           text (làm sạch, tách từ), chunking (cắt đoạn), search (tìm kiếm lai)
 ├── services/      chat (chạy agent và phát sự kiện), model_servers (máy chủ mô hình của người dùng)
 ├── database/      connection, models, migrations/*.sql, repositories/
@@ -327,11 +327,15 @@ tests/
 
 `make test` tạo database riêng `uniadmission_test` rồi xoá đi, không gọi LLM hay web.
 
-### Token đã dùng
+### Token và tiền đã dùng
 
 ```bash
 make usage            # 30 ngày gần nhất
 make usage DAYS=7
 ```
 
-Mỗi câu trả lời được lưu kèm số token của từng agent (cột `chat_messages.usage`). Lệnh trên cộng theo model và theo loại câu hỏi (không tra cứu, tra kho dữ liệu, có tìm web), tách riêng phần input đã ăn cache vì giá rẻ hơn. Hội thoại đã xoá không được tính.
+Mỗi câu trả lời được lưu kèm số token và tiền của từng phần việc: điều phối, ba bước của luồng tìm web, đọc PDF scan (cột `chat_messages.usage`), và tổng tiền USD (cột `chat_messages.cost_usd`). Lệnh trên cộng theo model, theo loại câu hỏi (không tra cứu, tra kho dữ liệu, có tìm web) và theo phần việc, tách riêng phần input đã ăn cache vì giá rẻ hơn.
+
+- OpenRouter tự báo số tiền thật đã trừ. DeepSeek và OpenAI thì tính từ số token theo bảng giá trong `llm/providers.py`, gồm cả giờ cao điểm của DeepSeek; giá đổi thì sửa ở đó, số đã lưu giữ nguyên.
+- Model trên máy chủ của người dùng không có giá nên hiện "-".
+- Chưa gồm tiền Brave Search. Hội thoại đã xoá không được tính.

@@ -1,10 +1,11 @@
 """Ánh xạ ORM. Cấu trúc bảng do migrations/*.sql quyết định."""
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import ForeignKey, Text, func
+from sqlalchemy import ForeignKey, Numeric, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -58,6 +59,7 @@ class ChatMessage(Base):
     sources: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
     steps: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
     usage: Mapped[dict[str, Any]] = mapped_column(default=dict)  # Số token theo agent, xem core.types.Usage
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     params: Mapped[dict[str, Any]] = mapped_column(default=dict)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

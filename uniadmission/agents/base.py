@@ -14,8 +14,9 @@ from pydantic import ValidationError
 
 from uniadmission.agents import prompts
 from uniadmission.agents.history import cut
-from uniadmission.core.types import GenerationParams, Usage
+from uniadmission.core.types import GenerationParams
 from uniadmission.llm import providers
+from uniadmission.llm.usage import add_reply
 from uniadmission.tools.base import MAX_RESULT_CHARS, RunContext, Tool, ToolError
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ class Agent:
                         break
 
             usage = reply.usage_metadata
-            _count(used, reply)
+            add_reply(used, ctx.provider, reply)
             text = str(reply.text)
             calls = [*reply.tool_calls, *reply.invalid_tool_calls]
             ctx.truncated = room < 0 or _hit_limit(reply)
@@ -156,16 +157,8 @@ async def ask_once(name: str, messages: list[BaseMessage], params: GenerationPar
             room -= len(chunk.text)
             if room < 0:
                 break
-    _count(used, reply)
+    add_reply(used, ctx.provider, reply)
     return str(reply.text)[:MAX_REPLY_CHARS]
-
-
-def _count(used: Usage, reply: AIMessageChunk) -> None:
-    if usage := reply.usage_metadata:
-        used["measured"] += 1
-        used["input"] += usage["input_tokens"]
-        used["cached"] += (usage.get("input_token_details") or {}).get("cache_read") or 0
-        used["output"] += usage["output_tokens"]
 
 
 def _tokens(messages: list[BaseMessage]) -> int:

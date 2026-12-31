@@ -8,6 +8,7 @@ from pydantic import BaseModel, PrivateAttr
 
 from uniadmission.core.types import Source, Step, Usage
 from uniadmission.llm.providers import LLMProvider
+from uniadmission.llm.usage import new_usage
 
 
 MAX_RESULT_CHARS = 40_000
@@ -38,7 +39,7 @@ class RunContext:
         self.sources += [s for s in sources if s not in self.sources]
 
     def usage_of(self, agent: str) -> Usage:
-        return self.usage.setdefault(agent, {"calls": 0, "measured": 0, "input": 0, "cached": 0, "output": 0})
+        return self.usage.setdefault(agent, new_usage())
 
     def start_step(self, agent: str, label: str) -> Step:
         step: Step = {"id": len(self.steps), "agent": agent, "label": label, "status": "running"}
