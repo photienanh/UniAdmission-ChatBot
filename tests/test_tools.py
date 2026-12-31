@@ -1,5 +1,7 @@
 import json
 import re
+from datetime import date
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -467,6 +469,42 @@ async def test_compared_schools_are_never_silently_missing(knowledge):
 
 def test_rows_are_shared_between_compared_schools():
     rows = [("A", f"a{i}") for i in range(5)] + [("B", "b0"), ("C", "c0"), ("C", "c1")]
-    assert _fit(rows, 4, 1000, share=True) == ["a0", "a1", "b0", "c0"]
-    assert _fit(rows, 50, 9, share=True) == ["a0", "b0", "c0"]  # Mỗi dòng tốn thêm một ký tự xuống dòng
-    assert _fit(rows, 4, 1000, share=False) == ["a0", "a1", "a2", "a3"]
+
+    def shown(*args, share):
+        return [row[1] for row in _fit(rows, *args, share=share)]
+
+    assert shown(4, 1000, share=True) == ["a0", "a1", "b0", "c0"]
+    assert shown(50, 33, share=True) == ["a0", "b0", "c0"]  # "| A | a0 |" và ký tự xuống dòng: 11 ký tự mỗi dòng
+    assert shown(4, 1000, share=False) == ["a0", "a1", "a2", "a3"]
+
+
+def test_repeated_columns_are_written_once():
+    columns, rows = ["Trường", "Ngành", "Năm", "Ghi chú"], [("UET", f"n{i}", "2026", "") for i in range(4)]
+    assert tools._table(columns, rows).splitlines() == [
+        "Chung cho mọi dòng: Trường: UET | Năm: 2026", "| Ngành |", "|-|", "| n0 |", "| n1 |", "| n2 |", "| n3 |"]
+    assert tools._table(columns, rows[:3]).splitlines()[0] == "| Trường | Ngành | Năm | Ghi chú |"
+    rows[3] = ("FTU", "n3", "2025", "x")
+    assert tools._table(columns, rows).splitlines()[2:] == [f"| {' | '.join(row)} |" for row in rows]
+
+
+def test_table_keeps_its_title():
+    rows = "\n".join(f"| Ngành số {i} | {i} |" for i in range(200))
+    text = (f"Giới thiệu\n\nCác ngành năm 2027:\n| Ngành | Chỉ tiêu |\n|-|-|\n{rows}\n\nCác ngành năm 2026:\n\n"
+            f"| Ngành | Chỉ tiêu |\n|-|-|\n{rows}\n| Thú y | 77 |")
+    short = excerpt(text, 600, "thú y")
+    assert len(short) <= 600 and short.count("Các ngành năm 2026:") == 1
+    assert short.index("Các ngành năm 2026:") < short.index("| Thú y | 77 |")
+
+
+async def test_focus_shortens_a_long_section(knowledge, monkeypatch):
+    async def long_section(university_id, section):
+        rows = "\n".join(f"| Ngành số {i} | {i} |" for i in range(1000))
+        return [SimpleNamespace(year=2026, collected=date(2026, 12, 1), url="https://nguon",
+                                content=f"| Ngành | Chỉ tiêu |\n|-|-|\n{rows}\n| Thú y | 77 |")]
+
+    monkeypatch.setattr(tools.repo, "get_sections", long_section)
+    args = {"schools": ["UET"], "sections": ["tuyen_sinh"]}
+    short = await lookup_universities(**args, focus=["thú y"]).run(context())
+    assert len(short) <= tools.FOCUS_CHARS and "| Thú y | 77 |" in short and tools.FOCUSED_HINT in short
+    whole = await lookup_universities(**args).run(context())
+    assert "| Ngành số 999 | 999 |" in whole and len(whole) > 4 * len(short)

@@ -7,6 +7,7 @@ from collections import Counter
 from uniadmission.rag.text import TABLE_RULE, terms
 
 HEAD_SHARE = 0.2  # Phần đầu văn bản thường nói chung về cả mục nên luôn được giữ
+MAX_TITLE = 200  # Dòng ngay trên bảng ngắn hơn mức này và kết thúc bằng ":" là tên bảng
 MAX_PIECE = 400  # Dòng văn xuôi dài hơn thì tách theo câu
 SHORTENED = "(Đã lược bớt "  # Mở đầu mọi lời báo là văn bản không còn đủ
 NOTE = SHORTENED + "{count} đoạn ít liên quan{where})"
@@ -73,15 +74,22 @@ def rows_that_fit(rows: list[str], limit: int, separator: str = "\n") -> list[st
     return rows
 
 
-def _table_headers(lines: list[str]) -> dict[int, tuple[int, int]]:
-    """Với mỗi dòng của bảng: số dòng của tên cột và của hàng gạch ngang."""
+def _table_headers(lines: list[str]) -> dict[int, tuple[int, ...]]:
+    """Với mỗi dòng của bảng: số dòng của tên bảng (nếu có), của tên cột và của hàng gạch ngang.
+
+    Tên bảng thường là chỗ duy nhất ghi năm: "Các ngành tuyển sinh năm 2026:".
+    """
     headers, current = {}, None
     for number, line in enumerate(lines):
         if not line.lstrip().startswith("|"):
             current = None
         elif TABLE_RULE.fullmatch(line) and number and lines[number - 1].lstrip().startswith("|"):
-            current = (number - 1, number)
-            headers[number - 1] = current
+            title = next((n for n in range(number - 2, -1, -1) if lines[n].strip()), None)
+            if title is not None and len(lines[title]) <= MAX_TITLE and lines[title].rstrip().endswith(":"):
+                current = (title, number - 1, number)
+            else:
+                current = (number - 1, number)
+            headers.update(dict.fromkeys(current, current))
         if current:
             headers[number] = current
     return headers
