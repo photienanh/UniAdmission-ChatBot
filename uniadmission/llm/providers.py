@@ -46,6 +46,9 @@ class LLMProvider:
             options.update(temperature=params.temperature, top_p=params.top_p)
             # ChatOpenAI đổi max_tokens thành max_completion_tokens, tên mà DeepSeek không có
             options["extra_body"] = {**options["extra_body"], "max_tokens": params.max_tokens}
+        # Chat Completions chỉ báo số token khi stream nếu được yêu cầu; Responses API thì luôn báo
+        if not options["use_responses_api"]:
+            options.setdefault("stream_usage", True)
         return ChatOpenAI(model=self.model, base_url=self.base_url, api_key=self.api_key, **options)
 
 
@@ -59,10 +62,6 @@ class ServerProvider(LLMProvider):
     @property
     def api_key(self) -> str:
         return self.key or "none"  # Thư viện OpenAI bắt buộc phải có key
-
-    def build(self, params: GenerationParams | None = None, **kwargs) -> ChatOpenAI:
-        # Số token thật của mỗi lượt cho agent biết context còn bao nhiêu chỗ
-        return super().build(params, **{"stream_usage": True, **kwargs})
 
 
 # Thứ tự khai báo cũng là thứ tự dự phòng

@@ -57,6 +57,7 @@ class ChatMessage(Base):
     model_id: Mapped[str]
     sources: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
     steps: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    usage: Mapped[dict[str, Any]] = mapped_column(default=dict)  # Số token theo agent, xem core.types.Usage
     params: Mapped[dict[str, Any]] = mapped_column(default=dict)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

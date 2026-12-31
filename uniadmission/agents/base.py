@@ -58,6 +58,8 @@ class Agent:
             if context:
                 params = params.model_copy(update={"max_tokens": max(MIN_ANSWER, min(params.max_tokens, left))})
             reply, room = None, MAX_REPLY_CHARS
+            used = ctx.usage_of(self.name)
+            used["calls"] += 1
             async with aclosing(providers.stream(
                 conversation, params, self.tools, "none" if must_answer else "auto", ctx.provider,
             )) as chunks:
@@ -73,6 +75,12 @@ class Agent:
                     if room < 0:
                         break
 
+            usage = reply.usage_metadata
+            if usage:
+                used["measured"] += 1
+                used["input"] += usage["input_tokens"]
+                used["cached"] += (usage.get("input_token_details") or {}).get("cache_read") or 0
+                used["output"] += usage["output_tokens"]
             text = str(reply.text)
             calls = [*reply.tool_calls, *reply.invalid_tool_calls]
             ctx.truncated = room < 0 or _hit_limit(reply)
@@ -88,7 +96,6 @@ class Agent:
             conversation.append(AIMessage(text, tool_calls=calls))
             limit = MAX_RESULT_CHARS
             if context:
-                usage = reply.usage_metadata
                 if usage and usage["input_tokens"]:
                     left = context - usage["input_tokens"] - usage["output_tokens"] - MARGIN
                 else:

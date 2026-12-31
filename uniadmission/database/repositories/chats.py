@@ -1,11 +1,11 @@
 """Hội thoại và tin nhắn. Mọi hàm nhận user_id đều chỉ thấy dữ liệu của người đó."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Sequence
 
 from sqlalchemy import Row, delete, exists, func, select, update
 
-from uniadmission.core.types import Ending, Source, Step
+from uniadmission.core.types import Ending, Source, Step, Usage
 from uniadmission.database.connection import session
 from uniadmission.database.models import ChatMessage, ChatSession
 
@@ -69,6 +69,7 @@ def _without_nul(value: Any) -> Any:
 async def add_exchange(
     session_id: str, question: str, answer: str, model_id: str,
     sources: list[Source], steps: list[Step], asked_at: datetime, ended: Ending = "",
+    usage: dict[str, Usage] = {},
 ) -> None:
     """Lưu một cặp câu hỏi và câu trả lời."""
     answered_at = datetime.now(timezone.utc)
@@ -77,10 +78,19 @@ async def add_exchange(
         db.add_all([
             ChatMessage(role="user", text=question, created_at=asked_at, **common),
             ChatMessage(role="bot", text=_without_nul(answer), sources=_without_nul(sources),
-                        steps=_without_nul(steps), created_at=answered_at,
+                        steps=_without_nul(steps), usage=usage, created_at=answered_at,
                         params={"ended": ended} if ended else {}, **common),
         ])
         await db.execute(update(ChatSession).where(ChatSession.id == session_id).values(updated_at=answered_at))
+
+
+async def list_usage(days: int) -> list[tuple[str, dict[str, Usage], list[Step]]]:
+    """Model, số token và các bước của mọi câu trả lời có ghi số token trong `days` ngày gần nhất."""
+    async with session() as db:
+        rows = await db.execute(
+            select(ChatMessage.model_id, ChatMessage.usage, ChatMessage.steps)
+            .where(ChatMessage.usage != {}, ChatMessage.created_at > datetime.now(timezone.utc) - timedelta(days=days)))
+        return [tuple(row) for row in rows]
 
 
 async def delete_session(session_id: str, user_id: str) -> bool:

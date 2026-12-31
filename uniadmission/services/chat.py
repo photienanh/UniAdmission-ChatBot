@@ -70,7 +70,8 @@ async def _run(user_id: str, session_id: str | None, question: str, provider: LL
     async def save(text: str, ended: Ending) -> None:
         # ctx.provider có thể là provider dự phòng
         await chats.add_exchange(
-            session_id, question, text, ctx.provider.model_id, ctx.sources, ctx.steps, asked_at, ended)
+            session_id, question, text, ctx.provider.model_id, ctx.sources, ctx.steps, asked_at, ended,
+            ctx.usage)
 
     ctx.emit = on_event
     try:

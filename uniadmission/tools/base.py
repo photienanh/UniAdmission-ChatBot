@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 from pydantic import BaseModel, PrivateAttr
 
-from uniadmission.core.types import Source, Step
+from uniadmission.core.types import Source, Step, Usage
 from uniadmission.llm.providers import LLMProvider
 
 
@@ -27,6 +27,7 @@ class RunContext:
     emit: Callable[[dict[str, Any]], None] = lambda event: None  # Báo tiến độ cho giao diện
     sources: list[Source] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
+    usage: dict[str, Usage] = field(default_factory=dict)  # Theo tên agent
     deadline: float = math.inf  # Theo time.monotonic(); quá giờ thì agent phải trả lời ngay
     web_tasks_left: int = 0  # Số nhiệm vụ còn được giao cho agent tìm web
     # Riêng cho từng nhiệm vụ tìm web: kết quả đã thấy (theo URL) và số trang còn được đọc
@@ -35,6 +36,9 @@ class RunContext:
 
     def add_sources(self, sources: list[Source]) -> None:
         self.sources += [s for s in sources if s not in self.sources]
+
+    def usage_of(self, agent: str) -> Usage:
+        return self.usage.setdefault(agent, {"calls": 0, "measured": 0, "input": 0, "cached": 0, "output": 0})
 
     def start_step(self, agent: str, label: str) -> Step:
         step: Step = {"id": len(self.steps), "agent": agent, "label": label, "status": "running"}

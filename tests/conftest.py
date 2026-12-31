@@ -111,6 +111,7 @@ class FakeLLM:
     """
 
     def __init__(self):
+        self.usage = None  # (input, cache, output) mà mỗi lượt báo về
         self.turns, self.web_turns = [], []
         self.received, self.web_received = [], []
         self.tools, self.choices = [], []  # Tên tool và tool_choice ở từng lượt của agent điều phối
@@ -142,6 +143,11 @@ class FakeModel:
             llm.choices.append(self.choice)
         received.append(list(messages))
         turn = turns.pop(0) if turns else "xin chào"
+        if llm.usage:
+            sent, cached, written = llm.usage
+            yield AIMessageChunk("", usage_metadata={
+                "input_tokens": sent, "output_tokens": written, "total_tokens": sent + written,
+                "input_token_details": {"cache_read": cached}})
         if self.choice == "none" and not isinstance(turn, str):
             turn = "hết lượt"
         if isinstance(turn, str):

@@ -27,6 +27,16 @@ class Step(TypedDict):
     status: str  # "running", "done" hoặc "error"
 
 
+class Usage(TypedDict):
+    """Số token một agent đã dùng để trả lời một câu hỏi."""
+
+    calls: int  # Số lượt gọi LLM
+    measured: int  # Số lượt có báo số token; lượt bị dừng giữa chừng thì không có
+    input: int  # Gồm cả phần cache
+    cached: int
+    output: int
+
+
 class ModelInfo(TypedDict):
     """Một model gọi bằng API key trong .env."""
 

@@ -235,6 +235,15 @@ POST /chat
 
 Mỗi dòng trả về là một sự kiện: `start` (session_id), `step` (việc agent đang làm), `text` (đoạn câu trả lời), `discard` (bỏ phần chữ đã gửi), cuối cùng là `done` (model_id, sources) hoặc `error`.
 
+## 📊 Token đã dùng
+
+```bash
+make usage            # 30 ngày gần nhất
+make usage DAYS=7
+```
+
+Mỗi câu trả lời được lưu kèm số token của từng agent (cột `chat_messages.usage`). Lệnh trên cộng theo model và theo loại câu hỏi (không tra cứu, tra kho dữ liệu, có tìm web), tách riêng phần input đã ăn cache vì giá rẻ hơn. Hội thoại đã xoá không được tính.
+
 ## ✅ Test
 
 ```bash

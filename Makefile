@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help run dev db env stop import migrate-sqlite mcp test eval-rag backup
+.PHONY: help run dev db env stop import migrate-sqlite mcp test eval-rag usage backup
 
 PYTHON   ?= python3
 BIN      := .venv/bin
@@ -38,6 +38,9 @@ test: db ## Chạy test
 
 eval-rag: db ## Đo chất lượng tìm kiếm trên kho dữ liệu
 	@$(BIN)/python -m tests.rag.evaluate
+
+usage: db ## Xem số token đã dùng: make usage DAYS=7
+	@$(BIN)/python -m uniadmission.cli.usage --days $(or $(DAYS),30)
 
 backup: db ## Sao lưu database vào data/backups/
 	@mkdir -p data/backups
