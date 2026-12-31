@@ -7,9 +7,10 @@ from typing import Literal, Sequence, Sized
 from pydantic import Field
 
 from uniadmission.core.types import Source
-from uniadmission.database.models import TuitionFee, University
+from uniadmission.database.models import AdmissionScore, TuitionFee, University
 from uniadmission.database.repositories import universities as repo
 from uniadmission.rag.search import search
+from uniadmission.rag.text import search_key
 from uniadmission.tools.base import RunContext, Tool, ToolError
 from uniadmission.tools.excerpt import SHORTENED, excerpts, rows_that_fit
 from uniadmission.tools.provinces import current_province
@@ -65,12 +66,18 @@ MAX_SCORE_ROWS = 50
 MIN_COMPACT_ROWS = 4  # Bảng ngắn hơn thì tách cột chung ra không đỡ được bao nhiêu
 TABLE_ROOM = 1_000  # Tên cột và lời giải thích đi kèm bảng
 MAX_30_SCALE = 30
+MAX_REST = 10  # Số dòng đại diện cho phần không hiện ra
+REST_ROOM = 1_500  # Độ dài tối đa của các dòng đó; chỗ chung ít hơn 10 lần thì bỏ, để dành cho bảng
+MAX_OUTSIDE = 10  # Số ngành ngoài khoảng điểm đã lọc được kể ra
+MAX_CHECKED_SCHOOLS = 5  # Hỏi nhiều trường hơn thì không kể từng ngành mà mỗi trường không có
 
 # Quy học phí ra mỗi năm. 34 tín chỉ là mức trung bình của các trường ghi cả giá tín chỉ lẫn học phí cả năm
 UNITS_PER_YEAR: dict[str, float] = {"năm": 1, "học kỳ": 2, "tháng": 10, "tín chỉ": 34, "khoá": 1 / 4}
 MILLION = 1_000_000
 MAX_TUITION_ROWS = 60
-MAX_PROGRAMS_PER_ROW = 6
+PROGRAMS_PER_ROW = (1_000, 12, 6)  # Kể đủ tên ngành nếu vừa chỗ, không thì bớt dần
+PROGRAMS_ROOM = 20_000  # Bảng dài hơn mức này thì bớt tên ngành
+MORE_PROGRAMS = "ngành khác chưa kể tên"
 
 
 def _age(year: int | None, collected: date) -> str:
@@ -115,6 +122,19 @@ def _without_rows(schools: dict[int, University], rows: list) -> list[str]:
     """Nói rõ trường nào không có dòng nào trong bảng, để agent không bỏ sót trường được hỏi."""
     missing = schools.keys() - {school.id for school, _ in rows}
     return [f"Không có dòng nào khớp của: {'; '.join(schools[i].name for i in sorted(missing))}."] if missing else []
+
+
+def _without_majors(schools: dict[int, University], majors: list[str], rows: list[tuple[University, str]]) -> list[str]:
+    """Nói rõ trường nào không có ngành nào, để agent không lấy số của ngành khác thay vào. `rows`: trường, tên ngành."""
+    if len(majors) < 2 or len(schools) > MAX_CHECKED_SCHOOLS:
+        return []
+    notes = []
+    for school in schools.values():
+        keys = [f" {search_key(major)}" for owner, major in rows if owner.id == school.id]
+        missing = [m for m in majors if not any(f" {search_key(m)}" in key for key in keys)]
+        if keys and missing:
+            notes.append(f"{school.name} không có dòng nào khớp: {', '.join(missing)}.")
+    return notes
 
 
 def _fit(rows: list[Sequence[str]], max_rows: int, limit: int, share: bool) -> list[Sequence[str]]:
@@ -162,8 +182,22 @@ def _provinces(names: list[str]) -> list[str]:
     return list(dict.fromkeys(found.values()))
 
 
-def _place(school: University) -> str:
-    return ", ".join(school.provinces) or "-"
+def _place(school: University, row: AdmissionScore | TuitionFee) -> str:
+    return row.province or ", ".join(school.provinces) or "-"
+
+
+def _rest(names: list[str], limit: int) -> str:
+    """Vài dòng trải đều phần không hiện ra: bảng đã sắp xếp nên phần hiện ra chỉ là một đầu, không đại diện cho cả danh sách."""
+    if not names or limit < 10 * REST_ROOM:
+        return ""
+    count = min(MAX_REST, len(names))
+    picked = [names[(2 * i + 1) * len(names) // (2 * count)] for i in range(count)]
+    return f" Ví dụ trải đều trong phần đó: {'; '.join(picked)}."
+
+
+# Đặt cạnh dữ liệu vì model nhỏ hay quên quy tắc nằm xa trong system prompt
+SEARCH_WEB = ("Mục không có hoặc không ghi năm có thể đã cũ; kho cũng không có lãnh đạo, giảng viên, môn học, tin mới. Câu hỏi chưa được "
+              "trả lời ở trên, hoặc hỏi về tình hình hiện nay, thì gọi research_web trước khi trả lời, đừng nói là không có thông tin.")
 
 
 SCHOOLS = Field([], max_length=MAX_SCHOOLS, description=(
@@ -189,7 +223,8 @@ class lookup_universities(Tool):
 
     async def run(self, ctx: RunContext) -> str:
         schools, notes = await _resolve_all(self.schools)
-        found, missing = [], []
+        found, missing, undated = [], [], False
+        years: dict[str, dict[int, list[str]]] = {}  # Mục → năm của bản mới nhất → các trường
         for school in schools.values():
             for section in dict.fromkeys(self.sections):
                 title = f"{SECTION_TITLES[section]} - {school.name}"
@@ -200,7 +235,16 @@ class lookup_universities(Tool):
                 found += [(f"{title} ({_age(v.year, v.collected)})", v.content, v.url) for v in versions]
                 if not versions:
                     missing.append(title)
+                elif versions[0].year:
+                    years.setdefault(section, {}).setdefault(versions[0].year, []).append(school.acronym or school.name)
+                else:
+                    undated = True
+        notes += [f"{SECTION_TITLES[section]} của các trường không cùng năm, khi so sánh phải ghi năm cạnh từng số: "
+                  + "; ".join(f"{', '.join(names)}: {year}" for year, names in by_year.items()) + "."
+                  for section, by_year in years.items() if len(by_year) > 1]
         notes += [f"Kho dữ liệu không có: {title}." for title in missing]
+        if ctx.web_tasks_left > 0 and (missing or undated):
+            notes.append(SEARCH_WEB)
         hint = FOCUSED_HINT if self.focus else FOCUS_HINT
         most = min(MAX_LOOKUP_CHARS, FOCUS_CHARS * len(found)) if self.focus and found else MAX_LOOKUP_CHARS
         room = min(self._max_chars, most) - len(hint) - sum(len(n) + 2 for n in notes)
@@ -265,21 +309,45 @@ class find_majors(Tool):
         rows = await repo.find_scores(
             self.year, METHODS[self.method], self.majors, self.subjects, [*schools] or None, self.min_score, max_score,
             _provinces(self.provinces))
-        if not rows:
+        # Agent hay tự lọc theo điểm của người dùng khi họ chỉ hỏi trường có ngành nào
+        every = await repo.find_scores(
+            self.year, METHODS[self.method], self.majors, self.subjects, [*schools],
+            provinces=_provinces(self.provinces)) if schools and bounds else rows
+        outside = self._outside(every, rows)
+        if not rows and not outside:
             return (f"Không có ngành nào khớp trong điểm chuẩn {self.year or 'mới nhất'}. Có thể thử tên gọi khác, "
                     "phương thức khác, năm khác, hoặc search_universities với mục nganh_dao_tao.")
         compared = len(schools) > 1
-        cells = [(school.name, school.acronym or "-", _place(school), r.major, r.subjects, str(r.year), f"{r.score:g}", r.note)
+        cells = [(school.name, school.acronym or "-", _place(school, r), r.major, r.subjects, str(r.year), f"{r.score:g}", r.note)
                  for school, r in rows]
-        lines = _fit(cells, MAX_SCORE_ROWS, self._max_chars - TABLE_ROOM, compared)
-        table = _table(["Trường", "Viết tắt", "Tỉnh thành", "Ngành", "Tổ hợp môn", "Năm", "Điểm chuẩn", "Ghi chú"], lines)
-        has_latest = rows[0][1].year == LATEST_SCORE_YEAR
+        lines = _fit(cells, MAX_SCORE_ROWS, self._max_chars - TABLE_ROOM - len(outside), compared)
+        table = _table(["Trường", "Viết tắt", "Tỉnh thành", "Ngành", "Tổ hợp môn", "Năm", "Điểm chuẩn", "Ghi chú"],
+                       lines) if lines else "Không có ngành nào trong khoảng điểm này."
+        table += outside
+        has_latest = every[0][1].year == LATEST_SCORE_YEAR
         ctx.add_sources([_source(self.label, table + _hidden(rows, lines), SCORES_URL if has_latest else DATA_URL)])
         hint = "của các trường này, lọc theo majors hoặc xem từng trường" if compared else \
             "có điểm thấp hơn, đặt max_score hoặc lọc hẹp hơn"
-        more = f"\n\nCòn {len(rows) - len(lines)} dòng khác {hint} để xem tiếp." if len(rows) > len(lines) else ""
-        notes += _without_rows(schools, rows)
+        shown = set(map(id, lines))
+        rest = _rest([f"{c[3][:80]} ({c[0] if c[1] == '-' else c[1]}) {c[6]} năm {c[5]}" for c in cells if id(c) not in shown], self._max_chars)
+        more = f"\n\nCòn {len(rows) - len(lines)} dòng khác {hint} để xem tiếp.{rest}" if len(rows) > len(lines) else ""
+        notes += _without_rows(schools, every)
+        notes += _without_majors(schools, self.majors, [(school, r.major_key) for school, r in every])
         return "\n\n".join([f"{METHODS[self.method]}:", f"{table}{more}", *notes])
+
+    def _outside(self, every: list, rows: list) -> str:
+        """Các ngành khớp nhưng nằm ngoài khoảng điểm, gần khoảng đó nhất đứng trước."""
+        shown = {r.id for _, r in rows}
+        left = [(school, r) for school, r in every if r.id not in shown]
+        if not left:
+            return ""
+        edges = [b for b in (self.min_score, self.max_score) if b is not None]
+        left.sort(key=lambda row: min(abs(row[1].score - edge) for edge in edges))
+        several = len({school.id for school, _ in every}) > 1
+        names = [f"{r.major}{f' ({school.acronym or school.name})' if several else ''} {r.score:g}" for school, r in left[:MAX_OUTSIDE]]
+        more = f"; và {len(left) - len(names)} ngành khác" if len(left) > len(names) else ""
+        return (f"\n\nNgoài khoảng điểm đã lọc còn {len(left)} ngành khớp: {'; '.join(names)}{more}. "
+                "Người dùng hỏi trường có ngành nào thì phải kể cả các ngành này.")
 
 
 class find_tuition(Tool):
@@ -331,19 +399,32 @@ class find_tuition(Tool):
         groups: dict[tuple, list[str]] = {}
         for school, r in rows:
             year = f"{r.year}-{r.year + 1}" if r.year else "nguồn không ghi"
-            key = (school.name, school.acronym or "-", _place(school), _fee(r), _fee_per_year(r), year, r.note)
+            key = (school.name, school.acronym or "-", _place(school, r), _fee(r), _fee_per_year(r), year, r.note)
             groups.setdefault(key, []).append(r.program)
         compared = len(schools) > 1
-        cells = [(name, acronym, place, _programs(programs), *others)
-                 for (name, acronym, place, *others), programs in groups.items()]
-        lines = _fit(cells, MAX_TUITION_ROWS, self._max_chars - TABLE_ROOM, compared)
+        room = self._max_chars - TABLE_ROOM
+        for most in PROGRAMS_PER_ROW:
+            cells = [(name, acronym, place, _programs(programs, most), *others)
+                     for (name, acronym, place, *others), programs in groups.items()]
+            lines = _fit(cells, MAX_TUITION_ROWS, room, compared)
+            # Bớt tên ngành trước khi phải bỏ cả dòng
+            if len(lines) == min(len(cells), MAX_TUITION_ROWS) and sum(len(_row(line)) for line in lines) <= PROGRAMS_ROOM:
+                break
         table = _table(["Trường", "Viết tắt", "Tỉnh thành", "Ngành, chương trình", "Mức thu", "Quy ra mỗi năm",
                         "Năm học", "Ghi chú"], lines)
         latest = any(r.year and r.year > DATA_DATE.year for _, r in rows)
         ctx.add_sources([_source(self.label, table + _hidden(groups, lines), TUITION_URL if latest else DATA_URL)])
         hint = "của các trường này, lọc theo majors hoặc xem từng trường" if compared else "có mức cao hơn, đặt min_fee"
-        more = f"\n\nCòn {len(groups) - len(lines)} dòng khác {hint} để xem tiếp." if len(groups) > len(lines) else ""
+        shown = set(map(id, lines))
+        rest = _rest([f"{c[3][:80]} ({c[0] if c[1] == '-' else c[1]}) {c[5]} năm học {c[6]}" for c in cells if id(c) not in shown], self._max_chars)
+        more = f"\n\nCòn {len(groups) - len(lines)} dòng khác {hint} để xem tiếp.{rest}" if len(groups) > len(lines) else ""
+        if any(MORE_PROGRAMS in line[3] for line in lines):
+            notes.append(f"Dòng có '{MORE_PROGRAMS}' chưa kể hết ngành: ngành không thấy tên thì gọi lại với đúng tên ngành đó, đừng đoán nó ở dòng nào.")
         notes += _without_rows(schools, rows)
+        # Mức chung áp dụng cho cả ngành không được nêu tên; có lọc theo tiền thì thiếu dòng không có nghĩa là không có ngành
+        named = {i: s for i, s in schools.items() if not any(r.broad and school.id == i for school, r in rows)}
+        if self.min_fee is None and self.max_fee is None:
+            notes += _without_majors(named, self.majors, [(school, r.program_key) for school, r in rows])
         return ("Dấu ≈ là ước tính theo 10 tháng, 2 học kỳ hoặc 34 tín chỉ mỗi năm, khoá 4 năm. "
                 f"Dòng ghi năm học trước {LATEST_SCORE_YEAR}-{LATEST_SCORE_YEAR + 1} là mức cũ, trường có thể đã tăng; "
                 "mức mới do trang tổng hợp quy ra mỗi năm, có trường chỉ là mức trung bình, nên khuyên người dùng xem lại ở trang của trường. "
@@ -355,10 +436,10 @@ def _range(low: float, high: float, form: str) -> str:
     return " - ".join(dict.fromkeys(format(value, form) for value in (low, high)))
 
 
-def _programs(names: list[str]) -> str:
+def _programs(names: list[str], most: int) -> str:
     names = list(dict.fromkeys(names))
-    more = len(names) - MAX_PROGRAMS_PER_ROW
-    return "; ".join(names[:MAX_PROGRAMS_PER_ROW]) + (f" và {more} ngành khác" if more > 0 else "")
+    more = len(names) - most
+    return "; ".join(names[:most]) + (f" và {more} {MORE_PROGRAMS}" if more > 0 else "")
 
 
 def _fee(row: TuitionFee) -> str:

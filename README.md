@@ -28,7 +28,7 @@ Trợ lý AI tư vấn tuyển sinh đại học bằng tiếng Việt. Hỏi nh
 
 ![Câu trả lời về điểm chuẩn UET năm 2026](docs/images/tra-loi.webp)
 
-**Tự tìm trên web khi kho dữ liệu chưa có hoặc đã cũ.** Agent đọc trang web và cả file PDF, kể cả bản scan. Người dùng thấy từng bước nó đã làm.
+**Tự tìm trên web khi kho dữ liệu chưa có hoặc đã cũ.** Agent đọc trang web, file PDF kể cả bản scan, và ảnh chụp văn bản trong bài. Người dùng thấy từng bước nó đã làm.
 
 ![Các bước tra cứu của một câu hỏi phải tìm trên web](docs/images/tim-web.webp)
 
@@ -110,15 +110,17 @@ Câu hỏi ──► Agent điều phối ◄───────────�
               └─► research_web ──► luồng tìm web (LangGraph)
 
 plan ──► search ──► pick ──► read ──► write ──► báo cáo cho agent điều phối
-                              ▲         │
-                              └─────────┘ đọc thêm file PDF đính kèm, tối đa một lần
+            ▲                 ▲         │
+            │                 └─────────┤ số liệu nằm ở file PDF, ảnh trong bài: đọc thêm
+            └───────────────────────────┘ chưa thấy thông tin chính: tìm từ khoá khác
+                                          (chỉ được quay lại một lần)
 ```
 
 - **Agent điều phối** (`agents/orchestrator.py`) nói chuyện với người dùng. Mỗi lượt nó gọi một hoặc nhiều tool cùng lúc, đọc kết quả rồi quyết định tra tiếp hay trả lời.
 - **Vòng lặp của agent** (`agents/base.py`) có giới hạn số lượt và thời gian.
 - **Tên trường viết tắt** trong câu hỏi ("neu marketing") được giải nghĩa sẵn cho agent, vì model hay bỏ sót khi người dùng gõ thường, không dấu.
 - **Luồng tìm web** (`agents/web_researcher.py`) là một graph LangGraph, nhận nhiệm vụ từ agent điều phối rồi báo cáo lại kèm URL. LLM chọn từ khoá (`plan`), chọn trang (`pick`) và viết báo cáo (`write`); việc tìm (`search`, qua Brave Search, xếp hạng lại bằng embedding) và đọc trang web, file PDF (`read`) do code chạy song song, trang lỗi thì đọc trang kế tiếp. Nhờ tách riêng, nội dung dài của các trang web không lẫn vào hội thoại.
-- **PDF scan** được DeepSeek V4.1 Flash đọc từ ảnh, dù người dùng chọn model nào: gọi OpenRouter trước, lỗi thì gọi thẳng DeepSeek, không có cả hai key thì bỏ qua. Mỗi file chỉ đọc 8 trang đầu; đọc trọn vẹn thì được lưu trong bảng `pdf_texts` nên chỉ trả tiền một lần.
+- **PDF scan và ảnh chụp văn bản trong bài** được DeepSeek V4.1 Flash đọc, dù người dùng chọn model nào: gọi OpenRouter trước, lỗi thì gọi thẳng DeepSeek, không có cả hai key thì bỏ qua. PDF nặng tối đa 50 MB, mỗi file chỉ đọc 8 trang scan đầu (PDF có chữ: 200 trang). Ảnh chỉ được nêu ra khi bài có ít chữ, sau khi bỏ logo, banner, ảnh nhỏ; LLM thấy cần mới đọc, tối đa 8 ảnh; đọc trọn vẹn thì được lưu trong bảng `pdf_texts` nên chỉ trả tiền một lần.
 - **Bộ nhớ tạm:** kết quả tìm web và trang đã đọc được giữ trong RAM 3 giờ, dùng chung cho mọi người dùng (`CACHE_SECONDS` trong `tools/web.py`).
 
 ### Tìm kiếm trong kho dữ liệu
@@ -208,7 +210,7 @@ Model nhỏ chạy cùng agent với model API, chỉ khác là agent phải tí
 - **Lịch sử:** tối đa 1/4 chỗ. Khi đầy thì bỏ một nửa cũ nhất cùng lúc để prefix cache còn dùng được, những điều người dùng đã nói được nhắc lại ngắn gọn.
 - **Dữ liệu đã tra:** nguồn của 2 câu trả lời gần nhất được gửi kèm câu hỏi, tối đa 1/5 chỗ, để câu hỏi nối tiếp không phải tra lại. Các bảng số liệu phải còn đủ mới được gửi; thiếu dòng hay thiếu trường thì agent tra lại, vì bảng thiếu làm model kết luận sai cao nhất, thấp nhất.
 - **So sánh nhiều trường:** số dòng của bảng điểm chuẩn, học phí được chia đều cho các trường được hỏi.
-- **Tìm web:** mỗi câu hỏi 1 nhiệm vụ (model API: 3); mỗi nhiệm vụ 2 từ khoá, 3 trang, thêm 1 file PDF đính kèm (model API: 3, 4, 2).
+- **Tìm web:** mỗi câu hỏi 1 nhiệm vụ (model API: 3); mỗi nhiệm vụ 2 từ khoá, 3 trang, thêm 1 trang, file PDF hoặc bộ ảnh nếu phải quay lại (model API: 3, 4, 2).
 
 </details>
 

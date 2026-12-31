@@ -181,6 +181,40 @@ async def test_scanned_pdf_is_read_once(site, reader):
     assert sorted(c.usage[web.SCAN_READER]["input"] for c in (first, second, later)) == [0, 0, 800]
 
 
+def picture(width: int, height: int, color: str = "white") -> bytes:
+    file = pdf.io.BytesIO()
+    pdf.Image.new("RGB", (width, height), color).save(file, "PNG")
+    return file.getvalue()
+
+
+async def test_text_photographed_in_a_page_can_be_read(site, reader, monkeypatch):
+    images = ('<header><img src="/logo.png"></header><img src="/icon.png" width="20"><a href="/bai-khac"><img src="/the.png"></a>'
+              '<p><a href="/QD-1.png"><img src="data:x" data-src="/QD-1.png"></a><img src="/QD-2.png"><img src="/banner.png">'
+              f'<img src="{site.internal}/mat.png"><img src="/trang.png"></p>')
+    png = {"Content-Type": "image/png"}
+    site.pages.update({
+        "/tin": ({}, HTML.replace("</article>", f"{images}</article>").encode()),
+        "/dai": ({}, HTML.replace("</article>", f"<p>{'Nội dung dài của bài viết. ' * 100}</p>{images}</article>").encode()),
+        "/QD-1.png": (png, picture(1200, 1700)), "/QD-2.png": (png, picture(1200, 1700, "gray")), "/banner.png": (png, picture(2000, 500)),
+        "/trang.png": ({}, b"<html>khong phai anh</html>"), "/mat.png": (png, picture(1200, 1700))})
+    url = f"{site.url}/tin"
+    ctx = RunContext(pages_left=3, web_results={u: {"url": u, "title": "Tin"} for u in (url, f"{site.url}/dai")})
+    text = await web.read_page(url=url).run(ctx)
+    assert f"5 ảnh trong bài, có thể là ảnh chụp văn bản (QD-1.png): {url}{web.IMAGES}" in text and not reader.calls
+    assert web.IMAGES not in await web.read_page(url=f"{site.url}/dai").run(ctx)  # Bài nhiều chữ thì ảnh chỉ để minh hoạ
+
+    text = await web.read_page(url=url + web.IMAGES).run(ctx)
+    assert len(reader.calls) == 2 and text.count("| Luật | 27.5 |") == 2  # Banner, ảnh giả và ảnh ở mạng nội bộ bị bỏ
+    assert not {"/mat.png", "/logo.png", "/icon.png", "/the.png"} & {path for path, _ in site.seen}
+    assert ctx.sources[-1]["url"] == url and "nhận dạng từ ảnh" in ctx.sources[-1]["text"]
+    await web.read_page(url=url + web.IMAGES).run(RunContext(pages_left=1, web_results=ctx.web_results))
+    assert len(reader.calls) == 2  # Lần sau lấy bản đã lưu
+
+    monkeypatch.setattr(web, "MAX_IMAGE_BYTES", 10)
+    with pytest.raises(ToolError, match="bản scan"):
+        await web.read_page(url=url + web.IMAGES).run(RunContext(pages_left=1, web_results=ctx.web_results))
+
+
 async def test_scanned_pdf_falls_back_to_deepseek(site, reader):
     site.pages["/scan.pdf"] = ({"Content-Type": "application/pdf"}, scanned(1))
     url = f"{site.url}/scan.pdf"

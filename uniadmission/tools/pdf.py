@@ -1,4 +1,4 @@
-"""Lấy chữ từ file PDF tải trên mạng; bản scan thì nhờ model đọc ảnh từng trang."""
+"""Lấy chữ từ file PDF tải trên mạng; bản scan và ảnh chụp văn bản thì nhờ model đọc từng trang."""
 
 import asyncio
 import hashlib
@@ -9,6 +9,7 @@ import threading
 import time
 
 import pypdfium2
+from PIL import Image
 
 from uniadmission.core.types import Usage
 from uniadmission.database.repositories import pdf_texts
@@ -25,6 +26,9 @@ GARBLED = re.compile(r"[^\W\d_][~^{}|\\]")
 MAX_GARBLED = 0.02  # Tỉ lệ từ như vậy; đo trên các file đọc tốt là 0%, trên file hỏng là 6,7%
 
 MAX_SCANNED_PAGES = 8  # Mỗi trang là một lượt gọi model
+MIN_IMAGE_SIDE = 500  # Cạnh ngắn của ảnh nhỏ hơn thì là biểu tượng, ảnh minh hoạ
+MAX_IMAGE_RATIO = 2.5  # Ảnh dẹt hơn là banner
+MAX_IMAGE_PIXELS = 60_000_000  # File nhỏ vẫn có thể bung ra ảnh khổng lồ
 IMAGE_SIDE = 1800  # Số điểm ảnh của cạnh dài: đủ rõ cho chữ nhỏ trong bảng
 SCAN_NOTE = ("(Chữ dưới đây do máy nhận dạng từ ảnh scan{part}, có thể sai vài chỗ. Dùng số liệu trong này thì nói rõ điều đó "
              "và đưa URL của file để người dùng đối chiếu.)")
@@ -67,9 +71,12 @@ def extract_text(data: bytes) -> str:
 _reading: dict[str, asyncio.Task[tuple[str, int]]] = {}  # Các file đang đọc, để hai agent cần cùng một file chỉ trả tiền một lần
 
 
-async def read_scan(data: bytes, used: Usage) -> str:
-    """Chữ trong các trang đầu của bản scan, kèm lời báo rằng nó được nhận dạng từ ảnh. Số token được cộng vào `used`."""
-    key = hashlib.sha256(data).hexdigest()
+async def read_scan(data: bytes | list[bytes], used: Usage) -> str:
+    """Chữ trong các trang đầu của bản scan, kèm lời báo rằng nó được nhận dạng từ ảnh. Số token được cộng vào `used`.
+
+    `data`: file PDF, hoặc các ảnh chụp văn bản theo thứ tự trang.
+    """
+    key = hashlib.sha256(data if isinstance(data, bytes) else b"".join(data)).hexdigest()
     if saved := await pdf_texts.get(key):
         text, total = saved.content, saved.total_pages
     else:
@@ -88,16 +95,37 @@ def _forget(key: str, task: asyncio.Task) -> None:
         task.exception()  # Không còn ai chờ thì lỗi cũng đã được ghi log ở nơi gọi model
 
 
-async def _recognize(key: str, data: bytes, used: Usage) -> tuple[str, int]:
-    images, total = await asyncio.to_thread(_render, data)
+async def _recognize(key: str, data: bytes | list[bytes], used: Usage) -> tuple[str, int]:
+    images, total = await asyncio.to_thread(_render if isinstance(data, bytes) else _shrink, data)
     pages = await asyncio.gather(*(ocr.read_page(image, used) for image in images), return_exceptions=True)
     if all(isinstance(page, BaseException) for page in pages):
-        raise pages[0] if pages else ValueError("PDF không có trang nào")
+        raise pages[0] if pages else ValueError("Không có trang nào")
     text = "\n\n".join(
         f"(Không đọc được trang {number})" if isinstance(page, BaseException) else page for number, page in enumerate(pages, 1))
     if not any(isinstance(page, BaseException) for page in pages):  # Thiếu trang thì lần sau đọc lại
         await pdf_texts.save(key, text, total)
     return text, total
+
+
+def _shrink(files: list[bytes]) -> tuple[list[bytes], int]:
+    """Ảnh JPEG vừa cỡ của các ảnh đầu và tổng số ảnh, bỏ những ảnh không giống trang văn bản."""
+    images, total = [], 0
+    for file in files:
+        try:
+            with Image.open(io.BytesIO(file)) as image:
+                short, long = sorted(image.size)
+                if short < MIN_IMAGE_SIDE or long > MAX_IMAGE_RATIO * short or short * long > MAX_IMAGE_PIXELS:
+                    continue
+                total += 1
+                if len(images) < MAX_SCANNED_PAGES:
+                    image = image.convert("RGB")
+                    image.thumbnail((IMAGE_SIDE, IMAGE_SIDE))
+                    out = io.BytesIO()
+                    image.save(out, "JPEG", quality=80)
+                    images.append(out.getvalue())
+        except (OSError, ValueError, Image.DecompressionBombError):
+            continue
+    return images, total
 
 
 def _render(data: bytes) -> tuple[list[bytes], int]:

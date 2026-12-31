@@ -114,6 +114,7 @@ class AdmissionScore(Base):
     year: Mapped[int]
     score: Mapped[float]
     note: Mapped[str]
+    province: Mapped[str] = mapped_column(default="")  # Nơi học của riêng ngành này, trống là ở nơi của trường
 
 
 class TuitionFee(Base):
@@ -132,6 +133,7 @@ class TuitionFee(Base):
     max_per_year: Mapped[int]
     estimated: Mapped[bool]
     note: Mapped[str]
+    province: Mapped[str] = mapped_column(default="")  # Nơi học của riêng ngành này, trống là ở nơi của trường
 
 
 class UniversityChunk(Base):

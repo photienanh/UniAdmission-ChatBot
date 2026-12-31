@@ -117,6 +117,7 @@ class FakeLLM:
         self.usage = None  # (input, cache, output) mà mỗi lượt báo về
         self.turns, self.web_turns = [], []
         self.received, self.web_received = [], []
+        self.follow_ups, self.follow_up_received = [], []  # Bước làm rõ câu hỏi nối tiếp; hết kịch bản thì bị bỏ qua
         self.tools, self.choices = [], []  # Tên tool và tool_choice ở từng lượt của agent điều phối
         self.failing = set()
 
@@ -140,6 +141,8 @@ class FakeModel:
             raise RuntimeError("secret detail")
         if messages[0].content == prompts.web_researcher():
             turns, received = llm.web_turns, llm.web_received
+        elif messages[0].content == prompts.FOLLOW_UP:
+            turns, received = llm.follow_ups or [""], llm.follow_up_received
         else:
             turns, received = llm.turns, llm.received
             llm.tools.append(self.names)

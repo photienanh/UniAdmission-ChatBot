@@ -13,7 +13,7 @@ from uniadmission.database.repositories import universities as repo
 from uniadmission.llm.embeddings import embed_passages
 from uniadmission.rag.chunking import CHUNK_CHARS, passage, split_chunks
 from uniadmission.rag.text import clean, newest_year, search_key, terms
-from uniadmission.tools.provinces import current_province
+from uniadmission.tools.provinces import campus_province, current_province
 from uniadmission.tools.universities import DATA_DATE, DATA_URL, LATEST_SCORE_YEAR, METHODS, SCORES_DATE, UNITS_PER_YEAR
 
 DATA_DIR = ROOT_DIR / "data" / "universities"
@@ -172,12 +172,13 @@ def fee_table(fees: list[dict]) -> str:
           f"{'; '.join(filter(None, [group, note]))} |" for (low, high, group, note), names in sorted(groups.items()))])
 
 
-def major_table(majors: list[dict]) -> str:
+def major_table(majors: list[dict], year: int) -> str:
+    """Năm nằm ngay ở tên cột: bảng bị trích riêng ra thì vẫn còn, và nó có thể khác năm của cả mục."""
     groups: dict[str, list[str]] = {}
     for m in majors:
         groups.setdefault(m["group"], []).append(
             f"| {m['code']} | {m['name']} | {m['quota'] or '-'} | {', '.join(m['subjects']) or '-'} |")
-    header = "| Mã ngành | Tên ngành | Chỉ tiêu | Tổ hợp môn |\n|-|-|-|-|\n"
+    header = f"| Mã ngành | Tên ngành | Chỉ tiêu {year} | Tổ hợp môn |\n|-|-|-|-|\n"
     return "\n\n".join((f"{group}:\n" if group else "") + header + "\n".join(rows) for group, rows in groups.items())
 
 
@@ -194,7 +195,7 @@ def admission_versions(code: str, name: str, provinces: list[str], admission: di
 
     articles = [(a["title"], ["tuyen_sinh"], clean(a["text"])) for a in admission["admission"]]
     majors = [(f"Các ngành tuyển sinh năm {admission['majors_year']}", ["tuyen_sinh", "nganh_dao_tao"],
-               major_table(admission["majors"]))] if admission["majors"] else []
+               major_table(admission["majors"], admission["majors_year"]))] if admission["majors"] else []
     if articles or majors:
         # Bảng ngành đứng ngay sau tin mới nhất, để không bị cắt mất khi phần phương thức quá dài
         versions.append(version("tuyen_sinh", admission["admission_year"] or admission["majors_year"], admission["url"],
@@ -270,11 +271,11 @@ async def import_universities() -> dict[str, int]:
         latest_page = all_latest.get(code, {"url": "", "tables": []})
         latest = latest_scores(latest_page["tables"])
         school_scores = [*latest, *parse_scores(record.get("majors", ""))]
-        scores += [{"university_id": id, **row} for row in school_scores]
+        scores += [{"university_id": id, "province": campus_province(row["major"], row["note"]), **row} for row in school_scores]
 
         old_fees, new_fees = tuition_rows(all_tuition.get(name, [])), fee_rows(admission) if admission else []
         # Đã có học phí năm nay thì bỏ mức cũ, trừ các ngành được miễn vì trang mới không ghi
-        tuition += [{"university_id": id, **row}
+        tuition += [{"university_id": id, "province": campus_province(row["program"], row["note"]), **row}
                     for row in [*new_fees, *(fee for fee in old_fees if not new_fees or fee["max_fee"] == 0)]]
 
         versions = record_versions(record) if record["is_listed"] else []

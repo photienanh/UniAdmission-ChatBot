@@ -78,6 +78,11 @@ def _mentions(key: ColumnElement[str], names: list[str]) -> ColumnElement[bool]:
     return or_(*(func.strpos(" " + key, " " + search_key(name)) > 0 for name in names))
 
 
+def _taught_in(row: type[AdmissionScore] | type[TuitionFee], provinces: list[str]) -> ColumnElement[bool]:
+    """Ngành dạy ở cơ sở khác thì xét theo nơi của cơ sở đó, không theo nơi của trường."""
+    return or_(row.province.in_(provinces), and_(row.province == "", University.provinces.overlap(provinces)))
+
+
 async def find_scores(
     year: int | None, method: str, majors: list[str] = [], subjects: str = "",
     university_ids: list[int] | None = None, min_score: float | None = None, max_score: float | None = None,
@@ -104,7 +109,7 @@ async def find_scores(
     if university_ids is not None:
         query = query.where(AdmissionScore.university_id.in_(university_ids))
     if provinces:
-        query = query.where(University.provinces.overlap(provinces))
+        query = query.where(_taught_in(AdmissionScore, provinces))
     if min_score is not None:
         query = query.where(AdmissionScore.score >= min_score)
     if max_score is not None:
@@ -138,7 +143,7 @@ async def find_tuition(
     if university_ids is not None:
         query = query.where(TuitionFee.university_id.in_(university_ids))
     if provinces:
-        query = query.where(University.provinces.overlap(provinces))
+        query = query.where(_taught_in(TuitionFee, provinces))
     if min_per_year is not None:
         query = query.where(TuitionFee.max_per_year >= min_per_year)
     if max_per_year is not None:

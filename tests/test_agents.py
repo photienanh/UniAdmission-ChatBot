@@ -3,14 +3,16 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from langgraph.runtime import Runtime
 
 from tests.test_chat import ask
-from uniadmission.agents import orchestrator, web_researcher
+from uniadmission.agents import orchestrator, prompts, web_researcher
 from uniadmission.agents.history import recent, with_known_data
 from uniadmission.database.repositories import chats
 from uniadmission.llm import providers
 from uniadmission.services import chat
 from uniadmission.tools import web
+from uniadmission.tools.base import RunContext
 
 LOOKUP = ("lookup_universities", {"schools": ["UET"], "sections": ["diem_chuan"]})
 
@@ -132,6 +134,55 @@ async def test_web_flow_reads_the_chosen_pages_then_attached_files(make_client, 
     assert chosen == ["a", "b"] and read == ["https://a.example/5", "https://a.example/bang.pdf"]
     # Chỉ được đọc thêm file một lần
     assert ["ĐỌC:" in m[-1].content for m in llm.web_received] == [False, False, True, False]
+
+
+async def test_web_flow_searches_again_when_the_answer_is_missing(make_client, llm, fake_web, monkeypatch):
+    async def search(client, query, published_within):
+        fake_web.append(query)
+        return [{"url": f"https://{query}.example/", "title": query, "description": ""}, *(
+            [{"url": "https://a.example/", "title": "a", "description": ""}] if query == "b" else [])]
+
+    monkeypatch.setattr(web, "_brave_search", search)
+    client = await make_client("alice")
+    llm.turns = [[("research_web", {"task": "x"})]]
+    llm.web_turns = ["a", "TÌM: a\nTÌM: b", "TÌM: c"]
+    await ask(client)
+    assert fake_web == ["a", "https://a.example/", "b", "https://b.example/"]  # Không tìm, không đọc lại thứ đã có
+    asks = [m[-1].content for m in llm.web_received]
+    assert ["TÌM:" in a for a in asks] == [False, True, False] and "đã dùng (a)" in asks[1]
+
+    # Chỉ đòi tìm lại từ khoá cũ thì vẫn phải viết báo cáo
+    llm.web_received.clear()
+    llm.turns, llm.web_turns = [[("research_web", {"task": "x"})], "xong"], ["a", "TÌM: a", "báo cáo"]
+    await ask(client)
+    assert last_results(llm.received[-1]) == ["báo cáo"]
+
+    # Sắp hết giờ thì không tìm lại
+    monkeypatch.setattr(web_researcher, "MAX_SECONDS", web_researcher.AGAIN_SECONDS)
+    llm.web_received.clear()
+    llm.turns, llm.web_turns = [[("research_web", {"task": "x"})]], ["a", "báo cáo"]
+    await ask(client)
+    assert "TÌM:" not in llm.web_received[-1][-1].content
+
+
+async def test_web_flow_searches_when_the_file_cannot_be_read(make_client, llm, fake_web, monkeypatch):
+    async def fetch(url):
+        fake_web.append(url)
+        if url.endswith(".pdf"):
+            return web.Page("")
+        return web.Page("nội dung", {"https://uet.vnu.edu.vn/a b(1).pdf": "Bảng"})
+
+    async def search(client, query, published_within):
+        fake_web.append(query)
+        return [{"url": f"https://{query}.example/", "title": query, "description": ""}]
+
+    monkeypatch.setattr(web, "_fetch_page", fetch)
+    monkeypatch.setattr(web, "_brave_search", search)
+    llm.turns = [[("research_web", {"task": "x"})], "xong"]
+    llm.web_turns = ["a", "**ĐỌC:** Bảng (https://uet.vnu.edu.vn/a b(1).pdf)\nTÌM: b", "báo cáo"]
+    await ask(await make_client("alice"))
+    assert fake_web == ["a", "https://a.example/", "https://uet.vnu.edu.vn/a b(1).pdf", "b", "https://b.example/"]
+    assert len(llm.web_received) == 3 and last_results(llm.received[-1]) == ["báo cáo"]  # Không hỏi lại LLM
 
 
 async def test_web_flow_reports_when_time_is_up(make_client, llm, fake_web, monkeypatch):
@@ -359,3 +410,110 @@ def test_only_complete_tables_are_remembered():
     for partial in (source("Bảng dài", table * 2), source("Bảng thiếu", small["text"] + "\n(Đã lược bớt 3 dòng)")):
         text = with_known_data("hỏi", "học bổng", [partial, small], [], 800)
         assert "| Luật | 27 |" not in text and f"{partial['title']}; Bảng nhỏ" in text and text.endswith("hỏi")
+
+
+async def test_web_flow_skips_copies_and_unreachable_hosts(make_client, llm, fake_web, monkeypatch):
+    urls = ["https://hong.example/1", "https://hong.example/2", "https://a.example/", "https://ban-sao.example/", "https://b.example/"]
+
+    async def find(self, ctx):
+        found = [{"url": u, "title": u, "description": ""} for u in urls]
+        ctx.web_results.update({r["url"]: r for r in found})
+        return found
+
+    async def fetch(url):
+        fake_web.append(url)
+        return web.Page("" if "hong" in url else "bản B" if "b.example" in url else "bản A")
+
+    monkeypatch.setattr(web.search_web, "find", find)
+    monkeypatch.setattr(web, "_fetch_page", fetch)
+    monkeypatch.setattr(web_researcher, "PAGES", 2)
+    llm.turns, llm.web_turns = [[("research_web", {"task": "x"})], "xong"], ["a", "1, 3", "báo cáo"]
+    await ask(await make_client("alice"))
+    # Trang còn lại của nơi đã hỏng bị xếp cuối, bản sao không chiếm chỗ của trang khác
+    assert fake_web == [urls[0], urls[2], urls[3], urls[4]]
+    assert "bản B" in llm.web_received[-1][-1].content
+
+
+@pytest.mark.parametrize("lines, expected", [
+    (["1. học phí UET", '- "học phí UET"'], ["học phí UET"]),
+    (["học bổng NEU; thủ khoa NEU 2026"], ["học bổng NEU", "thủ khoa NEU 2026"]),
+    (["đề án (K68) UET (thông báo của trường"], ["đề án UET"]),
+    ([" ".join("abcdefghijklmnopqrstuvwxyz")], ["a b c d e f g h i j k l m n o p"]),
+    (["", "()"], []),
+    (['"Nguyễn Văn A" UET', '1. "Nguyễn Văn A" "K67"', 'Nguyễn Văn A" UET'], ['"Nguyễn Văn A" UET', '"Nguyễn Văn A" "K67"', "Nguyễn Văn A UET"]),
+])
+def test_queries_are_cleaned(lines, expected):
+    assert web_researcher._queries(lines) == expected
+
+
+async def test_cut_web_report_is_marked(monkeypatch):
+    async def reply(*args):
+        return "nửa báo cáo", cut
+
+    monkeypatch.setattr(web_researcher, "ask_once", reply)
+    state = {"task": "x", "queries": ["a"], "pages": {}, "failed": [], "rounds": web_researcher.MAX_ROUNDS}
+    for cut in (True, False):
+        done = await web_researcher.write(state, Runtime(context=RunContext()))
+        assert ("bị ngắt" in done["report"]) == cut
+
+
+async def test_failed_search_is_not_reported_as_nothing_found(make_client, llm, fake_web, monkeypatch):
+    searched = []
+
+    async def find(self, ctx):
+        searched.append(self.query)
+        if searched.count("a") == 1 and self.query == "a":
+            raise web.ToolError("lỗi")
+        found = [{"url": f"https://{self.query}.example/", "title": self.query, "description": ""}]
+        ctx.web_results.update({r["url"]: r for r in found})
+        return found
+
+    monkeypatch.setattr(web.search_web, "find", find)
+    llm.turns, llm.web_turns = [[("research_web", {"task": "x"})], "xong"], ["a\nb", "báo cáo"]
+    client = await make_client("alice")
+    await ask(client)
+    assert "từ khoá: a." in llm.web_received[-1][-1].content and "từ khoá: a." in str(last_results(llm.received[-1]))
+
+    # Được tìm lại đúng từ khoá đã lỗi; tìm được rồi thì không còn ghi chú
+    searched.clear()
+    llm.turns, llm.web_turns = [[("research_web", {"task": "x"})], "xong"], ["a\nb", "TÌM: a", "báo cáo"]
+    await ask(client)
+    assert searched == ["a", "b", "a"] and "bị lỗi" not in str(last_results(llm.received[-1]))
+
+
+async def test_follow_up_is_understood_and_looked_up_again(make_client, llm, knowledge, fake_web):
+    client = await make_client("alice")
+    llm.turns, llm.web_turns = [[("research_web", {"task": "x"})], "không thấy"], ["a", "báo cáo"]
+    data, _ = await ask(client, text="tìm sinh viên A uet")
+    assert not llm.follow_up_received  # Câu đầu tiên không có gì để làm rõ
+
+    async def follow(reply):
+        llm.follow_ups = [reply]
+        await ask(client, text="k67 uett", session_id=data["session_id"])
+        return llm.received[-1][-1].content
+
+    # Cần tra mới: có câu đủ ý, không kèm dữ liệu cũ
+    last = await follow("CÂU: Tìm sinh viên A khoá K67 trường UET\nTRA: CÓ")
+    assert last.startswith("k67 uett") and "A khoá K67 trường UET" in last
+    assert prompts.LOOK_UP in last and "<du_lieu_da_tra>" not in last
+    asked = llm.follow_up_received[-1][-1].content
+    assert "tìm sinh viên A uet" in asked and "không thấy" in asked and "k67 uett" in asked
+
+    # Không cần tra: dùng lại dữ liệu cũ. Trả lời sai mẫu hoặc lỗi thì như khi không có bước này
+    last = await follow("**CÂU:** Học bổng UET bao nhiêu?\n**TRA:** KHÔNG")
+    assert "<du_lieu_da_tra>" in last and "Học bổng UET bao nhiêu?" in last and prompts.LOOK_UP not in last
+    last = await follow("linh tinh")
+    assert "<du_lieu_da_tra>" in last and "Ý của tin nhắn" not in last and prompts.LOOK_UP not in last
+
+
+async def test_slow_follow_up_step_is_skipped(make_client, llm, knowledge, monkeypatch):
+    async def slow(*args):
+        await asyncio.sleep(5)
+
+    client = await make_client("alice")
+    data, _ = await ask(client)
+    monkeypatch.setattr(orchestrator, "ask_once", slow)
+    monkeypatch.setattr(orchestrator, "FOLLOW_UP_SECONDS", 0.01)
+    llm.turns = ["vẫn trả lời"]
+    _, answer = await ask(client, text="tiếp", session_id=data["session_id"])
+    assert answer == "vẫn trả lời"

@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from tests.test_chat import MODEL, ask, payload
-from uniadmission.agents import base, orchestrator, web_researcher
+from uniadmission.agents import base, orchestrator, prompts, web_researcher
 from uniadmission.agents.history import CUT
 from uniadmission.core.config import settings
 from uniadmission.database.repositories import chats
@@ -25,6 +25,7 @@ class FakeServer:
         self.key, self.online, self.turns, self.error = "", True, [], None
         self.pings, self.requests = 0, []
         self.usage = None  # Số token của prompt mà máy chủ báo về
+        self.follow_ups, self.follow_up_requests = [], []  # Bước làm rõ câu hỏi nối tiếp; hết kịch bản thì bị bỏ qua
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         if not self.online:
@@ -36,11 +37,14 @@ class FakeServer:
             await asyncio.sleep(0.01)
             return httpx.Response(200, json={"object": "list", "data": self.models})
         assert request.url.path == "/v1/chat/completions"
-        self.requests.append(json.loads(request.content))
+        body = json.loads(request.content)
+        follow_up = body["messages"][0]["content"] == prompts.FOLLOW_UP
+        (self.follow_up_requests if follow_up else self.requests).append(body)
         if self.error:
             return self.error
-        turn = self.turns.pop(0)
-        while self.requests[-1].get("tool_choice") == "none" and not isinstance(turn, str):
+        turns = (self.follow_ups or ["?"]) if follow_up else self.turns
+        turn = turns.pop(0)
+        while not follow_up and self.requests[-1].get("tool_choice") == "none" and not isinstance(turn, str):
             turn = self.turns.pop(0)
         deltas = [{"content": c} for c in turn] if isinstance(turn, str) else [
             {"tool_calls": [{"index": i, "id": f"c{i}", "type": "function",
@@ -376,3 +380,22 @@ async def test_huge_or_compressed_responses_are_refused(real_http, monkeypatch):
             with pytest.raises(model_servers.ServerError):
                 await model_servers.fetch_models(f"{url}/{path}", "")
     assert "accept-encoding: identity" in seen[0]
+
+
+@pytest.mark.parametrize("context, runs", [(12_000, True), (8192, False)])
+async def test_follow_up_step_on_a_server(make_client, server, knowledge, context, runs):
+    server.models[0]["max_model_len"] = context
+    client = await make_client("alice")
+    model_id = (await connect(client))["models"][0]["id"]
+    server.turns = ["a" * 9_000, "a" * 9_000, "xong"]
+    data, _ = await ask(client, text="viện trưởng viện AI uet", model_id=model_id)
+    await ask(client, text="b" * 501, model_id=model_id, session_id=data["session_id"])
+    server.follow_ups = ["CÂU: Danh sách giảng viên viện AI UET\nTRA: CÓ"]
+    await ask(client, text="danh sách giảng viên", model_id=model_id, session_id=data["session_id"])
+    if not runs:
+        assert not server.follow_up_requests
+        return
+    [request] = server.follow_up_requests
+    assert sum(len(m["content"]) for m in request["messages"]) < (context - request["max_tokens"]) * base.CHARS_PER_TOKEN
+    last = next(m["content"] for m in reversed(server.requests[-1]["messages"]) if "danh sách giảng viên" in m["content"])
+    assert "giảng viên viện AI UET" in last and prompts.LOOK_UP in last

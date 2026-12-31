@@ -1,7 +1,9 @@
 """Các tool tìm trên web: Brave Search xếp hạng lại bằng embedding, và đọc nội dung trang, file PDF."""
 
 import asyncio
+import hashlib
 import logging
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -18,6 +20,7 @@ from uniadmission.core.config import settings
 from uniadmission.core.net import GuardedTransport
 from uniadmission.database.repositories import universities as repo
 from uniadmission.llm import embeddings, ocr
+from uniadmission.rag.chunking import split_chunks
 from uniadmission.rag.text import search_key
 from uniadmission.tools import pdf
 from uniadmission.tools.base import RunContext, Tool, ToolError
@@ -32,14 +35,26 @@ OFFICIAL_SUFFIXES = (".edu.vn", ".gov.vn")
 MAX_PAGE_CHARS = 12_000  # Phần đưa cho agent
 MAX_FETCHED_CHARS = 100_000
 MAX_PAGE_BYTES = 5_000_000
-MAX_PDF_BYTES = 15_000_000
+MAX_PDF_BYTES = 50_000_000  # Tờ giới thiệu vài trang cũng có thể nặng 45 MB; chi phí do số trang quyết định, xem pdf.py
+MAX_IMAGE_BYTES = 10_000_000
+MAX_IMAGES = 12  # Số ảnh được tải ở mỗi trang
+MAX_TEXT_WITH_IMAGES = 1_500  # Trang nhiều chữ hơn thì ảnh thường chỉ để minh hoạ
+IMAGES = "#anh-trong-trang"  # Thêm vào URL của trang để gọi các ảnh của nó như một file
 SCAN_READER = "Đọc PDF scan"  # Tên trong thống kê token
 MAX_FILES = 10  # Số file PDF được nêu ở mỗi trang
+MAX_PARTS = 20  # Đủ cho trang dài nhất được tải về mà mỗi phần vẫn đọc được trọn vẹn
+PART_SHARE = 0.9  # So với giới hạn mỗi lần đọc, để một phần đọc được trọn vẹn
+MAX_PART_NAME, MIN_PART_NAME = 200, 40
+MAX_HEADING = 60  # Dòng ngắn hơn mức này có thể là tiêu đề
+PARTS = ("\n\nTrên đây chỉ là phần trích của một trang dài. Muốn đếm, liệt kê đủ, tìm cao nhất thấp nhất hoặc kết luận là "
+         "trang không có thông tin thì phải đọc trọn phần tương ứng, bằng mã đứng đầu mỗi dòng:")
 MAX_REDIRECTS = 5
 PAGE_SECONDS = 15
 MAX_RESULTS = 8
 BRAVE_INTERVAL = 1.05
 CACHE_SECONDS = 3 * 3600  # Hỏi lại chuyện vừa tra thì không tải lại; ngắn để thông báo mới vẫn được thấy trong ngày
+MIN_IMAGE_SIZE = 300  # Theo thuộc tính width, height; ảnh văn bản hay được thu nhỏ khi hiển thị
+_IMAGE_FILE = re.compile(r"\.(?:jpe?g|png|webp)$", re.I)
 _HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"}
 
 # Gói miễn phí của Brave giới hạn 1 request/giây cho cả ứng dụng
@@ -89,24 +104,26 @@ class search_web(Tool):
 
 
 class read_page(Tool):
-    """Đọc nội dung một trang web hoặc file PDF có trong kết quả của search_web, hoặc file PDF nêu ở cuối trang đã đọc."""
+    """Đọc nội dung một trang web hoặc file PDF có trong kết quả của search_web, hoặc file, phần nêu ở cuối trang đã đọc."""
 
-    url: str = Field(description="URL lấy nguyên văn từ kết quả của search_web hoặc từ danh sách file PDF của trang đã đọc")
+    url: str = Field(description="URL lấy nguyên văn từ kết quả của search_web hoặc từ danh sách file của trang đã đọc, hoặc mã một phần của trang dài")
 
     @property
     def label(self) -> str:
-        return f"Đọc {urlparse(self.url).hostname or 'trang web'}"
+        return f"Đọc {urlparse(self.url).hostname or 'tiếp phần còn lại của trang'}"
 
     async def run(self, ctx: RunContext) -> str:
         # Chỉ đọc trang do máy tìm kiếm trả về và file có link trong đó: model không được tự chọn địa chỉ, ví dụ mạng nội bộ
         result = ctx.web_results.get(self.url)
         if result is None:
-            raise ToolError("Chỉ đọc được URL có trong kết quả của search_web hoặc danh sách file PDF của trang đã đọc.")
+            raise ToolError("Chỉ đọc được URL có trong kết quả của search_web hoặc danh sách file của trang đã đọc.")
         if ctx.pages_left <= 0:
             raise ToolError("Đã hết số trang được đọc, hãy trả lời bằng thông tin đã có.")
         ctx.pages_left -= 1
         try:
-            page = _pages.get(self.url)
+            page = Page(result["text"]) if "text" in result else _pages.get(self.url)
+            if images := result.get("images"):
+                raise pdf.ScannedPdf(await _fetch_images(images))
             if page is None:
                 page = await _fetch_page(self.url)
                 if page.text:
@@ -121,15 +138,27 @@ class read_page(Tool):
             raise ToolError("Không đọc được trang này, hãy chọn trang khác.")
         # Tiêu đề của trang cho biết "Phụ lục 2" là của văn bản nào
         for url, name in page.files.items():
-            ctx.web_results.setdefault(url, {"url": url, "title": f"{name} - {result['title']}"})
+            ctx.web_results.setdefault(url, {
+                "url": url, "title": f"{name} - {result['title']}", "images": page.images if url.endswith(IMAGES) else []})
         limit = min(MAX_PAGE_CHARS, self._max_chars)
         files = rows_that_fit([f"{name}: {url}" for url, name in page.files.items()], limit // 4) if page.files else []
-        listed = "\n".join(["\n\nFile PDF trong trang, đọc được bằng read_page:", *files]) if files else ""
+        listed = "\n".join(["\n\nFile trong trang, đọc được bằng read_page:", *files]) if files else ""
         note, _, body = page.text.partition("\n\n") if page.text.startswith(pdf.SCAN_NOTE[:20]) else ("", "", page.text)
-        text = await asyncio.to_thread(excerpt, body, limit - len(listed) - len(note) - 2, ctx.question)
+        room = limit - len(listed) - len(note) - 2
+        if len(body) > room and "text" not in result:
+            parts = _parts(body, int(limit * PART_SHARE))
+            for code, (name, part) in parts.items():
+                ctx.web_results.setdefault(code, {
+                    "url": code, "title": f"{result['title']} ({name})", "source": self.url, "text": f"{note}\n\n{part}" if note else part})
+            # Nhiều phần thì tên ngắn lại, để phần nào cũng có trong danh sách
+            size = max(MIN_PART_NAME, min(MAX_PART_NAME, limit // 4 // len(parts) - len(next(iter(parts))) - 3))
+            names = rows_that_fit([f"{code}: {name[:size]}" for code, (name, _) in parts.items()], limit // 4)
+            listed += "\n".join([PARTS, *names])
+            room = limit - len(listed) - len(note) - 2
+        text = await asyncio.to_thread(excerpt, body, room, ctx.question)
         text = f"{note}\n\n{text}" if note else text
         ctx.add_sources([{
-            "url": self.url, "title": result["title"], "description": result.get("description") or "", "text": text}])
+            "url": result.get("source", self.url).removesuffix(IMAGES), "title": result["title"], "description": result.get("description") or "", "text": text}])
         return text + listed
 
     async def _read_scan(self, scan: pdf.ScannedPdf, ctx: RunContext) -> str:
@@ -139,7 +168,7 @@ class read_page(Tool):
         except Exception as exc:
             logger.warning("Không nhận dạng được %s: %r", self.url, exc)
         ctx.pages_left += 1
-        raise ToolError("File PDF này là bản scan, không có chữ đọc được. Đừng đọc lại; "
+        raise ToolError("File này là bản scan, không có chữ đọc được. Đừng đọc lại; "
                         "hãy tìm trang khác có cùng nội dung hoặc đưa URL này vào báo cáo.")
 
 
@@ -152,16 +181,24 @@ async def _brave_search(client: httpx.AsyncClient, query: str, published_within:
         params["freshness"] = {"month": "pm", "year": "py"}[published_within]
 
     global _brave_last_call
-    for _ in range(2):  # Đồng hồ hai bên lệch nhau nên đôi khi vẫn bị từ chối, thử lại một lần
+    # Thử lại một lần khi mạng hay máy chủ lỗi nhất thời, hoặc bị từ chối vì đồng hồ hai bên lệch nhau
+    for last in (False, True):
         async with _brave_lock:
             await asyncio.sleep(max(0, _brave_last_call + BRAVE_INTERVAL - time.monotonic()))
-            response = await client.get(
-                BRAVE_URL,
-                headers={"X-Subscription-Token": settings.brave_api_key, "Accept": "application/json"},
-                params=params,
-            )
-            _brave_last_call = time.monotonic()
-        if response.status_code != 429:
+            try:
+                response = await client.get(
+                    BRAVE_URL,
+                    headers={"X-Subscription-Token": settings.brave_api_key, "Accept": "application/json"},
+                    params=params,
+                )
+            except httpx.TransportError as exc:
+                if last:
+                    raise
+                logger.info("Brave Search lỗi, thử lại: %r", exc)
+                continue
+            finally:
+                _brave_last_call = time.monotonic()
+        if response.status_code != 429 and response.status_code < 500:
             break
     response.raise_for_status()
     results = response.json().get("web", {}).get("results", [])
@@ -200,7 +237,25 @@ def _is_official(url: str) -> bool:
 @dataclass
 class Page:
     text: str
-    files: dict[str, str] = field(default_factory=dict)  # Các file PDF có link trong trang: URL → tên
+    files: dict[str, str] = field(default_factory=dict)  # Các file đọc thêm được: URL → tên
+    images: list[str] = field(default_factory=list)  # URL các ảnh có thể là ảnh chụp văn bản
+
+
+def _parts(text: str, size: int) -> dict[str, tuple[str, str]]:
+    """Cả trang chia thành các phần liền nhau: mã → (tên, nội dung). Trang rất dài thì mỗi phần dài hơn `size`.
+
+    Mã lấy theo nội dung nên hai địa chỉ của cùng một trang cho ra kết quả giống hệt nhau.
+    """
+    key = hashlib.md5(text.encode()).hexdigest()[:6]
+    chunks = split_chunks(text, max(size, math.ceil(len(text) / MAX_PARTS)))
+    return {f"trang-{key}-phan-{i}": (_part_name(chunk), chunk) for i, chunk in enumerate(chunks, 1)}
+
+
+def _part_name(text: str) -> str:
+    """Các dòng ngắn giống tiêu đề, để LLM đoán được phần đó nói về gì."""
+    lines = [line.strip() for line in text.splitlines()]
+    titles = [line for line in lines if len(line) <= MAX_HEADING and not line.startswith(("|", "-")) and not line.endswith((".", ",", ";"))]
+    return "; ".join(dict.fromkeys(titles or lines[:1]))[:MAX_PART_NAME]
 
 
 async def _fetch_page(url: str) -> Page:
@@ -211,15 +266,57 @@ async def _fetch_page(url: str) -> Page:
     if content.startswith(b"%PDF"):
         return Page(await asyncio.to_thread(pdf.extract_text, content))
     text = await asyncio.to_thread(trafilatura.extract, content, url=url, include_tables=True, favor_recall=True)
-    return Page((text or "")[:MAX_FETCHED_CHARS], await asyncio.to_thread(_pdf_links, content, url))
+    text = (text or "")[:MAX_FETCHED_CHARS]
+    files, images = await asyncio.to_thread(_attachments, content, url, len(text) <= MAX_TEXT_WITH_IMAGES)
+    return Page(text, files, images)
 
 
-def _pdf_links(content: bytes, base: str) -> dict[str, str]:
+async def _fetch_images(urls: list[str]) -> list[bytes]:
+    async with asyncio.timeout(PAGE_SECONDS):
+        found = await asyncio.gather(*(_download(url, image=True) for url in urls), return_exceptions=True)
+    return [data for data in found if isinstance(data, bytes) and data]
+
+
+def _attachments(content: bytes, base: str, with_images: bool) -> tuple[dict[str, str], list[str]]:
+    """Các file đọc thêm được, và các ảnh trong bài nếu cần."""
     try:
         # Trang không khai báo bảng mã thì lxml đọc sai chữ tiếng Việt
-        links = html.fromstring(decode_file(content).encode(), parser=html.HTMLParser(encoding="utf-8")).xpath("//a[@href] | //iframe[@src] | //embed[@src] | //object[@data]")
+        tree = html.fromstring(decode_file(content).encode(), parser=html.HTMLParser(encoding="utf-8"))
     except (etree.LxmlError, ValueError):
-        return {}
+        return {}, []
+    files = _pdf_links(tree, base)
+    images = _images(tree, base) if with_images else []
+    if images:
+        # Tên file ("QD-hoc-phi-2026") giúp LLM đoán ảnh có đáng đọc không
+        name = unquote(urlparse(images[0]).path.rsplit("/", 1)[-1])
+        files = {f"{base}{IMAGES}": f"{len(images)} ảnh trong bài, có thể là ảnh chụp văn bản ({name})", **files}
+    return files, images
+
+
+def _images(tree: html.HtmlElement, base: str) -> list[str]:
+    """Ảnh nằm trong bài. Bỏ ảnh ở đầu, chân, cột bên, ảnh dẫn sang bài khác, và ảnh ghi rõ là nhỏ."""
+    found: dict[str, None] = {}
+    for image in tree.xpath("//img[not(ancestor::header or ancestor::footer or ancestor::nav or ancestor::aside)]"):
+        link = next((a.get("href") or "" for a in image.iterancestors("a")), "")
+        if link and not _IMAGE_FILE.search(urlparse(link).path):
+            continue
+        if any((image.get(side) or "").isdigit() and int(image.get(side)) < MIN_IMAGE_SIZE for side in ("width", "height")):
+            continue
+        # Ảnh tải dần để địa chỉ thật ở thuộc tính khác
+        source = next((v for k in ("data-src", "data-lazy-src", "data-original", "src")
+                       if (v := (image.get(k) or "").strip()) and not v.startswith("data:")), "")
+        try:
+            url = urldefrag(urljoin(base, source)).url
+            parts = urlparse(url)
+        except ValueError:
+            continue
+        if source and parts.scheme in ("http", "https") and _IMAGE_FILE.search(parts.path):
+            found.setdefault(url)
+    return list(found)[:MAX_IMAGES]
+
+
+def _pdf_links(tree: html.HtmlElement, base: str) -> dict[str, str]:
+    links = tree.xpath("//a[@href] | //iframe[@src] | //embed[@src] | //object[@data]")
     files: dict[str, str] = {}
     for link in links:
         try:
@@ -237,8 +334,8 @@ def _pdf_links(content: bytes, base: str) -> dict[str, str]:
     return dict(list(files.items())[:MAX_FILES])
 
 
-async def _download(url: str) -> bytes:
-    """HTML của trang, cắt ở MAX_PAGE_BYTES, hoặc file PDF không quá MAX_PDF_BYTES. Trang tìm được có thể chuyển hướng tới bất cứ đâu, kể cả mạng nội bộ."""
+async def _download(url: str, image: bool = False) -> bytes:
+    """HTML của trang, cắt ở MAX_PAGE_BYTES, hoặc file PDF không quá MAX_PDF_BYTES; `image` thì chỉ nhận ảnh. Trang tìm được có thể chuyển hướng tới bất cứ đâu, kể cả mạng nội bộ."""
     # Nhiều trang .edu.vn có chứng chỉ lỗi; ở đây chỉ đọc nội dung công khai nên bỏ qua kiểm tra
     async with httpx.AsyncClient(
         transport=GuardedTransport(verify=False), trust_env=False, timeout=10,
@@ -256,15 +353,18 @@ async def _download(url: str) -> bytes:
                 if response.is_error:  # Trang báo lỗi không phải nội dung cần đọc, càng không được lưu tạm
                     return b""
                 kind = response.headers.get("content-type", "").lower()
-                is_html = "html" in kind
-                if not is_html and "pdf" not in kind and "octet-stream" not in kind:
+                is_html = "html" in kind and not image
+                if not (kind.startswith("image/") if image else is_html or "pdf" in kind or "octet-stream" in kind):
                     return b""
                 if response.headers.get("content-encoding", "identity").lower() not in ("identity", "gzip"):
                     return b""
                 page = bytearray()
                 async for part in response.aiter_bytes():
                     page += part
-                    if not is_html and (len(page) > MAX_PDF_BYTES or not page.startswith(b"%PDF"[:len(page)])):
+                    if image:
+                        if len(page) > MAX_IMAGE_BYTES:
+                            return b""
+                    elif not is_html and (len(page) > MAX_PDF_BYTES or not page.startswith(b"%PDF"[:len(page)])):
                         return b""  # PDF bị cắt thì không mở được, khác với HTML
                     if is_html and len(page) >= MAX_PAGE_BYTES:
                         break

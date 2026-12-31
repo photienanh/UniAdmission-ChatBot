@@ -145,8 +145,11 @@ class Agent:
         return ToolMessage(cut(result, limit), tool_call_id=call["id"], status="success" if ok else "error")
 
 
-async def ask_once(name: str, messages: list[BaseMessage], params: GenerationParams, ctx: RunContext) -> str:
-    """Gọi LLM đúng một lượt, không có tool. `name` là tên agent trong thống kê token."""
+async def ask_once(name: str, messages: list[BaseMessage], params: GenerationParams, ctx: RunContext) -> tuple[str, bool]:
+    """Gọi LLM đúng một lượt, không có tool. `name` là tên agent trong thống kê token.
+
+    Trả về câu trả lời, và nó có bị cụt không.
+    """
     used = ctx.usage_of(name)
     used["calls"] += 1
     reply, room = None, MAX_REPLY_CHARS
@@ -158,7 +161,7 @@ async def ask_once(name: str, messages: list[BaseMessage], params: GenerationPar
             if room < 0:
                 break
     add_reply(used, ctx.provider, reply)
-    return str(reply.text)[:MAX_REPLY_CHARS]
+    return str(reply.text)[:MAX_REPLY_CHARS], room < 0 or _hit_limit(reply)
 
 
 def _tokens(messages: list[BaseMessage]) -> int:

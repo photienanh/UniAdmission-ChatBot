@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from sqlalchemy import insert
+from sqlalchemy import text as sql
 
 from scripts.crawl_admissions import parse_admission, parse_tuition, to_text
 from scripts.crawl_scores import parse_page
@@ -12,14 +14,15 @@ from uniadmission.cli.import_universities import (
     DATA_DIR, LAW_TITLE, admission_versions, build_chunks, build_sections, is_outdated, latest_score_table, latest_scores,
     load_records, parse_scores, school_name, tuition_rows)
 from uniadmission.core.config import settings
-from uniadmission.database.models import University
+from uniadmission.database.connection import session
+from uniadmission.database.models import TuitionFee, University
 from uniadmission.rag.chunking import split_chunks
 from uniadmission.rag.text import clean, newest_year, terms
 from uniadmission.tools import universities as tools
 from uniadmission.tools import cache, web
 from uniadmission.tools.base import RunContext, ToolError
 from uniadmission.tools.excerpt import excerpt, excerpts
-from uniadmission.tools.provinces import current_province
+from uniadmission.tools.provinces import campus_province, current_province
 from uniadmission.tools.schools import find_schools, resolve_school
 from uniadmission.tools.universities import (
     UNITS_PER_YEAR, _fit, find_majors, find_tuition, lookup_universities, search_universities)
@@ -110,6 +113,29 @@ async def test_find_majors(knowledge, args, expected):
     rows = [line.split("|") for line in text.splitlines() if line.startswith(("| Đại", "| Cao"))]
     assert [float(row[7]) for row in rows] == expected
     assert len(ctx.sources) == bool(expected)
+
+
+async def test_majors_hidden_by_the_score_filter_are_listed(knowledge):
+    ctx = context()
+    text = await find_majors(schools=["UET"], max_score=25).run(ctx)
+    assert "| Công nghệ thông tin |" in text and "còn 1 ngành khớp: Trí tuệ nhân tạo 26.26." in text
+    assert "Trí tuệ nhân tạo 26.26" in ctx.sources[0]["text"]  # Câu hỏi sau vẫn biết
+    text = await find_majors(schools=["UET", "FTU"], max_score=20).run(context())
+    assert "Không có ngành nào trong khoảng điểm này" in text and "Trí tuệ nhân tạo (UET) 26.26" in text
+    # Không nêu trường thì đang tìm trường vừa sức, không cần kể
+    assert "Ngoài khoảng điểm" not in await find_majors(majors=["trí tuệ", "thông tin"], max_score=25).run(context())
+
+
+async def test_schools_without_a_major_are_named(knowledge):
+    majors = ["công nghệ thông tin", "an toàn thông tin"]
+    text = await find_majors(majors=majors, schools=["UET"]).run(context())
+    assert "Đại học Quốc gia Hà Nội không có dòng nào khớp: an toàn thông tin." in text
+    # Lọc điểm không làm một ngành thành không có
+    text = await find_majors(majors=["trí tuệ nhân tạo", "công nghệ thông tin"], schools=["UET"], max_score=25).run(context())
+    assert "không có dòng nào khớp" not in text
+    text = await find_tuition(majors=majors, schools=["UET"]).run(context())
+    assert "không có dòng nào khớp: an toàn thông tin." in text
+    assert "không có dòng nào khớp" not in await find_tuition(majors=majors, schools=["UET"], max_fee=50).run(context())
 
 
 @pytest.mark.parametrize("args, expected", [
@@ -431,7 +457,7 @@ def test_admission_versions():
     general, plan, fee = admission_versions("DHA", "Trường A", ["Huế"], admission)
     assert "Tỉnh thành: Huế" in general["content"] and general["year"] is None
     assert [label for label, _, _ in plan["parts"]] == ["Tin mới", "Các ngành tuyển sinh năm 2026", "Phương thức"]
-    assert "| 1 | Luật | - | C00 |" in plan["content"]
+    assert "| 1 | Luật | - | C00 |" in plan["content"] and "| Chỉ tiêu 2026 |" in plan["content"]
     assert fee["year"] == 2023 and is_outdated(fee, {"year": 2025}) and not is_outdated(fee, {"year": 2023})
     assert not is_outdated(fee, None)
 
@@ -541,3 +567,126 @@ def test_cache_drops_the_least_recently_used():
     assert items.get("a") == 1
     items.put("c", 3)
     assert [items.get(k) for k in "abc"] == [1, None, 3]
+
+
+@pytest.mark.parametrize("texts, expected", [
+    (("Kế toán (CS Hưng Yên)", "C. Cơ sở Hưng Yên"), "Hưng Yên"),
+    (("Kinh tế", "V. Phân hiệu Đà Nẵng"), "Đà Nẵng"),
+    (("Hải quan", "B. Cơ sở TP HCM"), "TP. Hồ Chí Minh"),
+    (("Giáo dục mầm non", "2. Đào tạo tại tỉnh Long An"), "Tây Ninh"),
+    (("Kiến trúc (CS: Đà Lạt)", ""), "Lâm Đồng"),
+    (("Kỹ thuật cơ sở hạ tầng", "A. Cơ sở chính"), ""),
+    (("Quản trị kinh doanh (liên kết Đại học Hà Nội)", ""), ""),  # Tên tỉnh không chỉ nơi học
+])
+def test_campus_province(texts, expected):
+    assert campus_province(*texts) == expected
+
+
+async def test_programs_are_filtered_by_their_own_campus(knowledge):
+    async with session() as db:
+        for table, name in (("tuition_fees", "program"), ("admission_scores", "major")):
+            await db.execute(sql(f"UPDATE {table} SET province = 'Hưng Yên' WHERE {name} ILIKE 'Công nghệ thông tin'"))
+    for tool in (find_tuition, find_majors):
+        async def names(place):
+            text = await tool(schools=["UET"], provinces=[place]).run(context())
+            return "Công nghệ thông tin" in text
+        assert (await names("Hà Nội"), await names("Hưng Yên")) == (False, True)
+
+
+def test_hidden_rows_are_sampled_evenly():
+    names = [str(i) for i in range(100)]
+    assert "5; 15; 25" in tools._rest(names, 40_000) and "95." in tools._rest(names, 40_000)
+    assert tools._rest(names[:2], 40_000).endswith("0; 1.") and tools._rest([], 40_000) == tools._rest(names, 1_400) == ""
+
+
+async def test_every_line_of_a_long_page_can_be_read(fake_web, monkeypatch):
+    """Phần trích bỏ gì cũng được, miễn là đọc tiếp được: không phụ thuộc trang viết tắt hay trình bày thế nào."""
+    rows = [f"| {i} | TS. Người thứ {i} | Giảng viên |" for i in range(150)]
+    page = "\n".join(["Giới thiệu", *("Viện có bao nhiêu tiến sĩ là câu hay gặp." for _ in range(150)),
+                      "Đội ngũ cán bộ", "| STT | Họ tên | Chức danh |", "|-|-|-|", *rows])
+
+    async def fetch(url):
+        return web.Page(page)
+
+    monkeypatch.setattr(web, "_fetch_page", fetch)
+    ctx = context()
+    ctx.pages_left = 20
+    ctx.web_results = {u: {"url": u, "title": "Viện"} for u in ("https://a.example/", "https://b.example/")}
+
+    async def read(url):
+        tool = web.read_page(url=url)
+        tool._max_chars = 6_000
+        text = await tool.run(ctx)
+        assert len(text) <= 6_000
+        return text
+
+    first = await read("https://a.example/")
+    assert await read("https://b.example/") == first  # Cùng nội dung thì cùng mã
+    codes = [line.split(": ")[0] for line in first.splitlines() if line.startswith("trang-")]
+    assert "Đội ngũ cán bộ" in first
+    parts = [await read(code) for code in codes]
+    assert all(any(row in part for part in parts) for row in rows) and not any("lược bớt" in part for part in parts)
+    assert {s["url"] for s in ctx.sources} == {"https://a.example/", "https://b.example/"}  # Nguồn là trang thật
+
+
+async def test_every_program_is_named_when_there_is_room(knowledge, monkeypatch):
+    names = [f"Ngành {i}" for i in range(30)]
+    row = tuition_rows([{"program": "x", "unit": "năm", "fee": 22_000_000, "year": 2026}])[0]
+    async with session() as db:
+        await db.execute(insert(TuitionFee), [{"university_id": 1, **row, "program": n, "program_key": n.lower()} for n in names])
+    call = find_tuition(schools=["UET"])
+    full = await call.run(context())
+    assert all(f"{n};" in full or f"{n} |" in full for n in names) and "chưa kể tên" not in full
+    monkeypatch.setattr(tools, "PROGRAMS_ROOM", 300)  # Hết chỗ thì bớt tên, nhưng phải nói rõ và không bỏ dòng nào
+    short = await call.run(context())
+    assert "và 24 ngành khác chưa kể tên" in short and "đừng đoán" in short
+    assert short.count("| Đại học") == full.count("| Đại học")
+
+
+async def test_sections_of_different_years_are_flagged(knowledge):
+    async with session() as db:
+        await db.execute(sql("UPDATE university_sections SET year = 2025 WHERE university_id = 2"))
+    text = await lookup_universities(schools=["UET", "FTU"], sections=["diem_chuan"]).run(context())
+    assert "không cùng năm" in text and "UET: 2026; FTU: 2025." in text
+    assert "không cùng năm" not in await lookup_universities(schools=["UET"], sections=["diem_chuan"]).run(context())
+
+
+async def test_hidden_rows_keep_their_year(knowledge, monkeypatch):
+    monkeypatch.setattr(tools, "MAX_SCORE_ROWS", 1)
+    monkeypatch.setattr(tools, "MAX_TUITION_ROWS", 1)
+    text = await find_majors(min_score=1).run(context())
+    assert text.split("phần đó: ")[1].startswith("Trí tuệ nhân tạo (UET) 26.26 năm 2026; ") and "(Cao đẳng X) 15 năm 2024." in text
+    assert "(FTU) ≈ 22 - 25 triệu năm học 2025-2026; " in await find_tuition(max_fee=1000).run(context())
+
+
+@pytest.mark.parametrize("failures, calls, works", [
+    ([httpx.ReadTimeout("chậm")], 2, True), ([httpx.Response(503)], 2, True), ([httpx.Response(429)], 2, True),
+    ([httpx.ReadTimeout("chậm")] * 2, 2, False), ([httpx.Response(422)], 1, False),
+])
+async def test_search_is_retried_once_when_the_failure_may_pass(monkeypatch, failures, calls, works):
+    replies, seen = [*failures, httpx.Response(200, json={"web": {"results": [{"url": "https://a.vn", "title": "A"}]}})], []
+
+    def handler(request):
+        seen.append(request)
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(web, "BRAVE_INTERVAL", 0)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        if works:
+            assert len(await web._brave_search(client, "x", "any")) == 1
+        else:
+            with pytest.raises(httpx.HTTPError):
+                await web._brave_search(client, "x", "any")
+    assert len(seen) == calls
+
+
+@pytest.mark.parametrize("sections, web_tasks, suggested", [
+    (["hoc_phi"], 1, True), (["tuyen_sinh"], 1, True),  # Không ghi năm; không có trong kho
+    (["diem_chuan"], 1, False), (["hoc_phi"], 0, False),  # Đã có số mới; không tìm được web
+])
+async def test_lookup_suggests_the_web_when_data_may_not_be_enough(knowledge, sections, web_tasks, suggested):
+    text = await tools.lookup_universities(schools=["UET"], sections=sections).run(RunContext(web_tasks_left=web_tasks))
+    assert (tools.SEARCH_WEB in text) == suggested
