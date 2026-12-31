@@ -1,15 +1,105 @@
-# UniAdmission-ChatBot
+<h1 align="center">UniAdmission</h1>
 
-![Python](https://img.shields.io/badge/python-3.12+-blue.svg)
-![FastAPI](https://img.shields.io/badge/FastAPI-green.svg)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-336791.svg)
-![vLLM](https://img.shields.io/badge/vLLM-Qwen3--4B-orange.svg)
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.12+-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&amp;logo=fastapi&amp;logoColor=white">
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&amp;logo=postgresql&amp;logoColor=white">
+  <img alt="pgvector" src="https://img.shields.io/badge/pgvector-336791?style=for-the-badge&amp;logo=postgresql&amp;logoColor=white">
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&amp;logo=docker&amp;logoColor=white">
+  <img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-EE4C2C?style=for-the-badge&amp;logo=pytorch&amp;logoColor=white">
+</p>
 
-Hệ thống AI agent tư vấn tuyển sinh đại học: agent điều phối tự tra kho dữ liệu, giao việc cho agent tìm web khi cần, rồi trả lời kèm nguồn.
+<p align="center">
+  <img alt="LangChain" src="https://img.shields.io/badge/LangChain-1C3C3C?style=for-the-badge&amp;logo=langchain&amp;logoColor=white">
+  <img alt="MCP" src="https://img.shields.io/badge/MCP-6E56CF?style=for-the-badge&amp;logo=modelcontextprotocol&amp;logoColor=white">
+  <img alt="DeepSeek" src="https://img.shields.io/badge/DeepSeek-4D6BFE?style=for-the-badge&amp;logo=deepseek&amp;logoColor=white">
+  <img alt="OpenAI" src="https://img.shields.io/badge/OpenAI-412991?style=for-the-badge&amp;logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyBmaWxsPSJ3aGl0ZSIgcm9sZT0iaW1nIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI%2BPHRpdGxlPk9wZW5BSTwvdGl0bGU%2BPHBhdGggZD0iTTIyLjI4MTkgOS44MjExYTUuOTg0NyA1Ljk4NDcgMCAwIDAtLjUxNTctNC45MTA4IDYuMDQ2MiA2LjA0NjIgMCAwIDAtNi41MDk4LTIuOUE2LjA2NTEgNi4wNjUxIDAgMCAwIDQuOTgwNyA0LjE4MThhNS45ODQ3IDUuOTg0NyAwIDAgMC0zLjk5NzcgMi45IDYuMDQ2MiA2LjA0NjIgMCAwIDAgLjc0MjcgNy4wOTY2IDUuOTggNS45OCAwIDAgMCAuNTExIDQuOTEwNyA2LjA1MSA2LjA1MSAwIDAgMCA2LjUxNDYgMi45MDAxQTUuOTg0NyA1Ljk4NDcgMCAwIDAgMTMuMjU5OSAyNGE2LjA1NTcgNi4wNTU3IDAgMCAwIDUuNzcxOC00LjIwNTggNS45ODk0IDUuOTg5NCAwIDAgMCAzLjk5NzctMi45MDAxIDYuMDU1NyA2LjA1NTcgMCAwIDAtLjc0NzUtNy4wNzI5em0tOS4wMjIgMTIuNjA4MWE0LjQ3NTUgNC40NzU1IDAgMCAxLTIuODc2NC0xLjA0MDhsLjE0MTktLjA4MDQgNC43NzgzLTIuNzU4MmEuNzk0OC43OTQ4IDAgMCAwIC4zOTI3LS42ODEzdi02LjczNjlsMi4wMiAxLjE2ODZhLjA3MS4wNzEgMCAwIDEgLjAzOC4wNTJ2NS41ODI2YTQuNTA0IDQuNTA0IDAgMCAxLTQuNDk0NSA0LjQ5NDR6bS05LjY2MDctNC4xMjU0YTQuNDcwOCA0LjQ3MDggMCAwIDEtLjUzNDYtMy4wMTM3bC4xNDIuMDg1MiA0Ljc4MyAyLjc1ODJhLjc3MTIuNzcxMiAwIDAgMCAuNzgwNiAwbDUuODQyOC0zLjM2ODV2Mi4zMzI0YS4wODA0LjA4MDQgMCAwIDEtLjAzMzIuMDYxNUw5Ljc0IDE5Ljk1MDJhNC40OTkyIDQuNDk5MiAwIDAgMS02LjE0MDgtMS42NDY0ek0yLjM0MDggNy44OTU2YTQuNDg1IDQuNDg1IDAgMCAxIDIuMzY1NS0xLjk3MjhWMTEuNmEuNzY2NC43NjY0IDAgMCAwIC4zODc5LjY3NjVsNS44MTQ0IDMuMzU0My0yLjAyMDEgMS4xNjg1YS4wNzU3LjA3NTcgMCAwIDEtLjA3MSAwbC00LjgzMDMtMi43ODY1QTQuNTA0IDQuNTA0IDAgMCAxIDIuMzQwOCA3Ljg3MnptMTYuNTk2MyAzLjg1NThMMTMuMTAzOCA4LjM2NCAxNS4xMTkyIDcuMmEuMDc1Ny4wNzU3IDAgMCAxIC4wNzEgMGw0LjgzMDMgMi43OTEzYTQuNDk0NCA0LjQ5NDQgMCAwIDEtLjY3NjUgOC4xMDQydi01LjY3NzJhLjc5Ljc5IDAgMCAwLS40MDctLjY2N3ptMi4wMTA3LTMuMDIzMWwtLjE0Mi0uMDg1Mi00Ljc3MzUtMi43ODE4YS43NzU5Ljc3NTkgMCAwIDAtLjc4NTQgMEw5LjQwOSA5LjIyOTdWNi44OTc0YS4wNjYyLjA2NjIgMCAwIDEgLjAyODQtLjA2MTVsNC44MzAzLTIuNzg2NmE0LjQ5OTIgNC40OTkyIDAgMCAxIDYuNjgwMiA0LjY2ek04LjMwNjUgMTIuODYzbC0yLjAyLTEuMTYzOGEuMDgwNC4wODA0IDAgMCAxLS4wMzgtLjA1NjdWNi4wNzQyYTQuNDk5MiA0LjQ5OTIgMCAwIDEgNy4zNzU3LTMuNDUzN2wtLjE0Mi4wODA1TDguNzA0IDUuNDU5YS43OTQ4Ljc5NDggMCAwIDAtLjM5MjcuNjgxM3ptMS4wOTc2LTIuMzY1NGwyLjYwMi0xLjQ5OTggMi42MDY5IDEuNDk5OHYyLjk5OTRsLTIuNTk3NCAxLjQ5OTctMi42MDY3LTEuNDk5N1oiLz48L3N2Zz4%3D">
+  <img alt="OpenRouter" src="https://img.shields.io/badge/OpenRouter-6467F2?style=for-the-badge&amp;logo=openrouter&amp;logoColor=white">
+  <img alt="vLLM" src="https://img.shields.io/badge/vLLM-FF6A00?style=for-the-badge&amp;logo=vllm&amp;logoColor=white">
+</p>
 
-🌐 **Demo**: [https://uniadmission.me](https://uniadmission.me)
+Trợ lý AI tư vấn tuyển sinh đại học bằng tiếng Việt. Hỏi như nhắn tin, UniAdmission tự tra điểm chuẩn, học phí, thông tin tuyển sinh của 382 trường, tìm thêm trên web khi cần, rồi trả lời kèm nguồn.
 
-## 🧩 Hệ thống agent
+![Trang chủ UniAdmission](docs/images/trang-chu.webp)
+
+[Tính năng](#tính-năng) · [Cài đặt](#cài-đặt) · [Cách hoạt động](#cách-hoạt-động) · [Model](#model) · [Máy chủ mô hình](#máy-chủ-mô-hình) · [Dữ liệu](#dữ-liệu) · [API](#api) · [Phát triển](#phát-triển)
+
+## Tính năng
+
+**Trả lời bằng số liệu thật, có ghi năm.** Điểm chuẩn có đến năm 2026, học phí 2026-2027 theo từng ngành có ở 122 trường. Lọc được theo ngành, tổ hợp, khoảng điểm, mức học phí và tỉnh (tên cũ hay mới đều được).
+
+![Câu trả lời về điểm chuẩn UET năm 2026](docs/images/tra-loi.webp)
+
+**Tự tìm trên web khi kho dữ liệu chưa có hoặc đã cũ.** Agent đọc trang web và cả file PDF, kể cả bản scan. Người dùng thấy từng bước nó đã làm.
+
+![Các bước tra cứu của một câu hỏi phải tìm trên web](docs/images/tim-web.webp)
+
+**Kiểm tra lại được.** Mỗi câu trả lời có tra cứu đều kèm các nguồn đã dùng, bấm vào là mở trang gốc.
+
+![Ngăn nguồn tham khảo bên cạnh câu trả lời](docs/images/nguon.webp)
+
+**Chọn được model, hoặc dùng model của riêng mình** qua một địa chỉ API kiểu OpenAI, xem [Máy chủ mô hình](#máy-chủ-mô-hình).
+
+![Bảng chọn mô hình và ô kết nối máy chủ](docs/images/mo-hinh.webp)
+
+Ngoài ra:
+
+- Thiếu thông tin quan trọng (chưa rõ trường nào, nhờ chọn trường mà chưa có điểm...) thì hỏi lại thay vì đoán.
+- Nhớ dữ liệu đã tra ở các câu trước, nên câu hỏi nối tiếp như "còn học phí thì sao?" thường không phải tra lại.
+- Chỉ trả lời chuyện học hành, tuyển sinh; nhờ viết code, giải bài tập... thì từ chối.
+
+> Câu trả lời do AI tạo. Hãy đối chiếu với trang của trường trước khi đăng ký nguyện vọng.
+
+## Cài đặt
+
+Cần Python 3.12+, Docker và `make`.
+
+```bash
+git clone https://github.com/photienanh/UniAdmission-ChatBot.git
+cd UniAdmission-ChatBot
+
+make db               # tạo .venv, .env, sinh mật khẩu và bật PostgreSQL
+# điền ít nhất một API key LLM vào .env, thêm BRAVE_API_KEY nếu muốn tìm trên web
+make import           # nạp dữ liệu các trường, lần đầu khoảng 10 phút
+make run              # http://localhost:8000
+```
+
+> Thư mục `data/` không nằm trên GitHub. Xin bản dữ liệu từ nhóm phát triển rồi đặt vào `data/universities/` trước khi chạy `make import` và `make test`.
+
+Các biến hay dùng trong `.env`, giải thích đầy đủ nằm trong `.env.example`:
+
+| Biến | Ý nghĩa |
+|---|---|
+| `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` | Cần ít nhất một key |
+| `LLM_PROVIDER` | Model mặc định: `openai`, `openrouter` hoặc `deepseek` |
+| `BRAVE_API_KEY` | Để trống thì agent chỉ dùng kho dữ liệu, không tìm trên web |
+| `POSTGRES_PORT` | Mặc định 5433 (chỉ localhost), để không đụng PostgreSQL khác trên máy |
+| `ALLOW_PRIVATE_MODEL_SERVERS` | Cho kết nối model ở localhost, mạng LAN. Không bật trên server công khai |
+| `IS_DEVELOPMENT` | Bật `/docs` và tắt cache file tĩnh. Không bật trên server công khai |
+
+| Lệnh | Việc |
+|---|---|
+| `make run` · `make dev` | Chạy web; `dev` tự nạp lại khi sửa code |
+| `make stop` | Dừng database, giữ nguyên dữ liệu |
+| `make import` | Nạp lại dữ liệu các trường |
+| `make backup` | Sao lưu database vào `data/backups/` |
+| `make usage` | Xem số token đã dùng |
+| `make test` · `make eval-rag` | Chạy test · đo chất lượng tìm kiếm |
+
+Cập nhật code xong chỉ cần `make run`: thư viện mới và thay đổi database được tự áp dụng.
+
+<details>
+<summary><b>Chuyển dữ liệu từ bản cũ dùng SQLite</b></summary>
+
+```bash
+make migrate-sqlite SQLITE=app/instance/chatbot.db
+```
+
+Lệnh này chép người dùng (giữ nguyên mật khẩu) và lịch sử chat; file SQLite chỉ được đọc, chạy lại không tạo bản ghi trùng.
+
+</details>
+
+## Cách hoạt động
 
 ```
 Câu hỏi ──► Agent điều phối ◄──────────────┐
@@ -24,17 +114,26 @@ Câu hỏi ──► Agent điều phối ◄───────────�
                                      └─► read_page ┘  đọc trang web, file PDF
 ```
 
-- **Agent điều phối** (`agents/orchestrator.py`) nói chuyện với người dùng. Mỗi lượt nó gọi một hoặc nhiều tool cùng lúc, đọc kết quả rồi quyết định tra tiếp hay trả lời. Câu hỏi thiếu thông tin quan trọng (chưa rõ trường nào, nhờ chọn trường mà chưa có điểm...) thì nó hỏi lại người dùng; câu hỏi lại là một câu trả lời bình thường, lượt sau agent đọc tiếp từ lịch sử hội thoại.
-- **Agent tìm web** (`agents/web_researcher.py`) nhận nhiệm vụ từ agent điều phối, tự tìm, chọn trang để đọc, đổi từ khoá, rồi báo cáo lại kèm URL. Người dùng không phải bật tắt gì: agent điều phối tự quyết định khi nào cần tìm web, agent tìm web tự quyết định tìm thế nào (từ khoá, ưu tiên trang chính thức, giới hạn thời gian đăng). Cần có `BRAVE_API_KEY`.
-- Cả hai dùng chung một vòng lặp trong `agents/base.py`, có giới hạn số lượt, thời gian và số trang web.
-- Giao diện hiện từng bước agent đang làm; các bước và nguồn được lưu cùng câu trả lời.
-- Kho dữ liệu gồm 382 trường: các trường đại học cả nước, cùng cao đẳng, trung cấp ở Hà Nội. Điểm chuẩn, tuyển sinh có đến 2026 (một số trường đã có thông tin 2027); học phí 2026-2027 theo từng ngành có ở 122 trường. Agent biết năm của từng mục, nên chỉ tìm thêm trên web khi số liệu trong kho đã cũ. Lọc được theo tỉnh, dùng tên tỉnh cũ hay mới đều được.
+- **Agent điều phối** (`agents/orchestrator.py`) nói chuyện với người dùng. Mỗi lượt nó gọi một hoặc nhiều tool cùng lúc, đọc kết quả rồi quyết định tra tiếp hay trả lời.
+- **Agent tìm web** (`agents/web_researcher.py`) nhận nhiệm vụ từ agent điều phối, tự tìm, chọn trang để đọc, đổi từ khoá, rồi báo cáo lại kèm URL. Nhờ tách riêng, nội dung dài của các trang web không lẫn vào hội thoại.
+- Cả hai dùng chung vòng lặp trong `agents/base.py`, có giới hạn số lượt, thời gian và số trang web.
+- **PDF scan** được DeepSeek V4.1 Flash đọc từ ảnh, dù người dùng chọn model nào: gọi OpenRouter trước, lỗi thì gọi thẳng DeepSeek, không có cả hai key thì bỏ qua. Mỗi file chỉ đọc 8 trang đầu; đọc trọn vẹn thì được lưu trong bảng `pdf_texts` nên chỉ trả tiền một lần.
+- **Bộ nhớ tạm:** kết quả tìm web và trang đã đọc được giữ trong RAM 3 giờ, dùng chung cho mọi người dùng (`CACHE_SECONDS` trong `tools/web.py`).
+
+### Tìm kiếm trong kho dữ liệu
+
+- **Nạp** (`make import`): bỏ Markdown và link, cắt đoạn theo từng trường thông tin (phương thức, hồ sơ, đối tượng...), tối đa khoảng 600 ký tự; tách từ đơn và cụm hai từ, có dấu và không dấu; ghi năm mà nội dung nói tới.
+- **Tìm** (`search_universities`): agent đưa ra vài cách diễn đạt của cùng một ý; PostgreSQL chấm mỗi đoạn 70% theo từ khoá (từ hiếm nặng hơn) và 30% theo vector, rồi giữ đoạn tốt nhất của mỗi trường.
+- **Đo** (`make eval-rag`): 48 câu hỏi trong `tests/rag/queries.json`. Trên dữ liệu 08/2025: 82% trường đúng nằm trong 12 kết quả đầu, 88% với 25. Sau khi thêm dữ liệu 2026: 67% và 76%, phần lớn vì nhãn gắn theo dữ liệu 08/2025 đã cũ (ví dụ trường nay mới nhận IELTS), nên cần gắn nhãn lại trước khi dùng để so sánh. Ba câu hỏi về số tiền học phí được đo thêm với `find_tuition`: tìm được 36/43 trường đúng. Đã thử `multilingual-e5-base`: chậm gấp đôi mà không tốt hơn.
+
+Trường có tên gọi khác chưa được nhận ra thì thêm vào `data/universities/aliases.json` rồi chạy lại `make import`.
 
 ### Thêm tool
 
 Tạo một class kế thừa `Tool` (`tools/base.py`): tên class là tên tool, docstring là mô tả, field là tham số, `run()` trả về văn bản cho model. Thêm class vào `UNIVERSITY_TOOLS` hoặc `WEB_TOOLS` thì cả agent lẫn MCP server đều có tool đó.
 
-### MCP server
+<details>
+<summary><b>Dùng các tool từ ứng dụng khác qua MCP</b></summary>
 
 Các tool cũng dùng được từ ứng dụng hỗ trợ MCP (Claude Desktop, IDE...) qua stdio, ví dụ:
 
@@ -51,7 +150,9 @@ Các tool cũng dùng được từ ứng dụng hỗ trợ MCP (Claude Desktop,
 
 Cần bật database trước bằng `make db`. Agent trong web app gọi tool trực tiếp, không qua MCP.
 
-### Model
+</details>
+
+## Model
 
 | Trên giao diện | Model | Key trong `.env` |
 |---|---|---|
@@ -59,66 +160,11 @@ Cần bật database trước bằng `make db`. Agent trong web app gọi tool t
 | DeepSeek V4.1 Flash (OpenRouter) | `deepseek/deepseek-v4.1-flash-1214` | `OPENROUTER_API_KEY` |
 | DeepSeek V4.1 Flash | `deepseek-flash` (DeepSeek-V4.1-Flash-1214) | `DEEPSEEK_API_KEY` |
 
-Người dùng chọn model bằng nút cạnh ô nhập câu hỏi; chỉ model có key mới hiện ra. Model đang chọn bị lỗi trước khi trả lời thì tự chuyển sang model có key kế tiếp; tin nhắn lưu lại đúng model đã trả lời. Sửa danh sách model trong `uniadmission/llm/providers.py`.
+Chỉ model có key mới hiện ra. Model đang chọn bị lỗi trước khi trả lời thì tự chuyển sang model có key kế tiếp; tin nhắn lưu lại đúng model đã trả lời. Sửa danh sách trong `uniadmission/llm/providers.py`.
 
-Ngoài ra mỗi người dùng tự kết nối được [máy chủ mô hình](#️-máy-chủ-mô-hình) của mình. Mọi model đều chạy cùng một agent, cùng prompt và công cụ.
+Mọi model, kể cả trên máy chủ của người dùng, đều chạy cùng một agent, cùng prompt và công cụ.
 
-File PDF scan được DeepSeek V4.1 Flash đọc từ ảnh, dù người dùng chọn model nào: gọi OpenRouter trước, lỗi thì gọi thẳng DeepSeek, không có cả hai key thì bỏ qua. Mỗi file chỉ đọc 8 trang đầu và được lưu lại trong bảng `pdf_texts` nên chỉ trả tiền một lần.
-
-## 🚀 Cài đặt
-
-Cần Python 3.12+, Docker và `make`.
-
-```bash
-git clone https://github.com/photienanh/UniAdmission-ChatBot.git
-cd UniAdmission-ChatBot
-
-make db               # tạo .venv, .env, sinh mật khẩu và bật PostgreSQL
-# điền ít nhất một API key LLM vào .env, thêm BRAVE_API_KEY nếu muốn tìm trên web
-make import           # nạp dữ liệu các trường vào pgvector
-make run              # http://localhost:8000
-```
-
-> Thư mục `data/` không nằm trên GitHub. Xin bản dữ liệu từ nhóm phát triển rồi đặt vào `data/universities/` trước khi chạy `make import` và `make test`.
-
-PostgreSQL mở ở cổng **5433** (chỉ localhost) để không đụng PostgreSQL khác trên máy; đổi bằng `POSTGRES_PORT`. Gõ `make` để xem mọi lệnh.
-
-### Nâng cấp từ bản dùng SQLite
-
-```bash
-make migrate-sqlite SQLITE=app/instance/chatbot.db
-```
-
-Lệnh này chép người dùng (giữ nguyên mật khẩu) và lịch sử chat; file SQLite chỉ được đọc, chạy lại không tạo bản ghi trùng.
-
-## 📁 Cấu trúc thư mục
-
-```
-uniadmission/
-├── agents/        base (vòng lặp agent), orchestrator, web_researcher, prompts
-├── tools/         base (khung tool), universities (kho dữ liệu), web (Brave), pdf, schools (nhận diện tên trường)
-├── mcp_server.py  mở các tool cho ứng dụng ngoài qua MCP
-├── rag/           text (làm sạch, tách từ), chunking (cắt đoạn), search (tìm kiếm lai)
-├── llm/           providers (GPT, DeepSeek, OpenRouter và dự phòng), embeddings (multilingual-e5-small)
-├── services/      chat (chạy agent và phát sự kiện), model_servers (máy chủ mô hình của người dùng)
-├── database/      connection, models, migrations/*.sql, repositories/
-├── api/           ứng dụng FastAPI: main, routes/, schemas, deps
-├── web/           giao diện: templates/, static/{css,js,img}
-├── core/          config (.env), security (JWT, mật khẩu), net (chặn gọi vào mạng nội bộ), types
-└── cli/           import_universities, migrate_sqlite
-data/
-├── universities/  cả nước: scores.json (điểm chuẩn mới nhất), admissions.json (tuyển sinh, học phí từng ngành);
-│                  Hà Nội 08/2025: universities.json (từ raw.json), tuition.json (học phí dạng số), extra.json (trường bổ sung);
-│                  aliases.json (tên gọi khác)
-└── school_domains/ danh sách tên miền các trường và notebook sinh ra nó (không còn dùng trong ứng dụng)
-scripts/           crawl và định dạng dữ liệu các trường
-kaggle/            notebook chạy Qwen3-8B đã fine-tune bằng vLLM và mở ra ngoài qua ngrok
-colab/             như trên, cho Google Colab (một T4), chỉ để thử nghiệm
-finetune/          tạo dữ liệu, chấm điểm và notebook fine-tune Qwen
-tests/
-```
-
-## 🖥️ Máy chủ mô hình
+## Máy chủ mô hình
 
 Bấm nút chọn mô hình → dán địa chỉ API vào ô **Kết nối máy chủ mô hình** (thêm API key nếu có). UniAdmission tự lấy tên các model và hiện trạng thái: 🟢 đang hoạt động, 🔴 không hoạt động. Chỉ chat được khi chấm xanh.
 
@@ -127,7 +173,16 @@ Bấm nút chọn mô hình → dán địa chỉ API vào ô **Kết nối máy
 - Máy chủ là của riêng từng tài khoản. API key lưu trong database và không gửi về trình duyệt.
 - Máy chủ lỗi thì báo lỗi, không tự chuyển sang model API: người dùng đã chọn nơi nhận hội thoại của mình.
 
-### Quy chuẩn kết nối
+| Phần mềm | Cách chạy |
+|---|---|
+| vLLM | `vllm serve MODEL --enable-auto-tool-choice --tool-call-parser hermes` (parser tuỳ model) |
+| llama.cpp | `llama-server -m model.gguf --jinja -c 16384` |
+| Ollama | `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`. Bắt buộc đặt: máy dưới 24 GB VRAM mặc định chỉ có 4K, phần thừa bị cắt mà không báo lỗi |
+
+**Máy chủ ở localhost hoặc mạng LAN** bị chặn theo mặc định, vì trên server công khai thì ai có tài khoản cũng gọi được vào mạng nội bộ của server. Nếu tự chạy UniAdmission trên máy mình, đặt `ALLOW_PRIVATE_MODEL_SERVERS=true` trong `.env`.
+
+<details>
+<summary><b>Quy chuẩn kết nối</b></summary>
 
 | Yêu cầu | Chi tiết |
 |---|---|
@@ -140,7 +195,10 @@ Bấm nút chọn mô hình → dán địa chỉ API vào ô **Kết nối máy
 
 Địa chỉ nhận cả `https://host`, `https://host/v1` và đường dẫn đầy đủ tới một endpoint.
 
-### Giữ vừa context
+</details>
+
+<details>
+<summary><b>Cách agent giữ vừa context của model nhỏ</b></summary>
 
 Model nhỏ chạy cùng agent với model API, chỉ khác là agent phải tính chỗ (`agents/base.py`, `agents/history.py`, `tools/excerpt.py`):
 
@@ -151,15 +209,10 @@ Model nhỏ chạy cùng agent với model API, chỉ khác là agent phải tí
 - **So sánh nhiều trường:** số dòng của bảng điểm chuẩn, học phí được chia đều cho các trường được hỏi.
 - **Tìm web:** 1 nhiệm vụ, 3 lượt, 3 trang mỗi câu hỏi (model API: 3, 5, 5).
 
-| Phần mềm | Cách chạy |
-|---|---|
-| vLLM | `vllm serve MODEL --enable-auto-tool-choice --tool-call-parser hermes` (parser tuỳ model) |
-| llama.cpp | `llama-server -m model.gguf --jinja -c 16384` |
-| Ollama | `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`. Bắt buộc đặt: máy dưới 24 GB VRAM mặc định chỉ có 4K, phần thừa bị cắt mà không báo lỗi |
+</details>
 
-**Máy chủ ở localhost hoặc mạng LAN** bị chặn theo mặc định, vì trên server công khai thì ai có tài khoản cũng gọi được vào mạng nội bộ của server. Nếu tự chạy UniAdmission trên máy mình, đặt `ALLOW_PRIVATE_MODEL_SERVERS=true` trong `.env`.
-
-### Chạy Qwen3-8B trên Kaggle
+<details>
+<summary><b>Chạy Qwen3-8B trên Kaggle</b></summary>
 
 1. Mở `kaggle/kaggle_deploy.ipynb` trên Kaggle, chọn **GPU T4 x2** và bật Internet.
 2. Add Input → Output của notebook train (xem mục dưới). Chưa có bản fine-tune thì đặt `USE_LORA = False` để chạy bản gốc.
@@ -170,7 +223,10 @@ Notebook trộn LoRA vào model gốc trước khi chạy vì để riêng thì 
 
 Tài khoản ngrok miễn phí có một tên miền cố định, nên những lần sau chỉ cần chạy lại notebook. Lý do của từng cấu hình vLLM ghi trong notebook.
 
-### Fine-tune Qwen3-8B
+</details>
+
+<details>
+<summary><b>Fine-tune Qwen3-8B</b></summary>
 
 Mục tiêu là dạy model gọi đúng tool, đọc đúng kết quả và biết hỏi lại, không phải dạy số liệu. Mọi bước đều chạy qua đúng agent của ứng dụng, với context 16K như lúc dùng thật:
 
@@ -180,13 +236,23 @@ Mục tiêu là dạy model gọi đúng tool, đọc đúng kết quả và bi�
 
 Sửa prompt hoặc tool sau khi tạo dữ liệu thì phải tạo lại, `generate.py` tự loại các mẫu của phiên bản cũ.
 
-### Chạy Qwen3-4B trên Google Colab
+</details>
+
+<details>
+<summary><b>Chạy Qwen3-4B trên Google Colab</b></summary>
 
 Mở `colab/colab_deploy.ipynb` trên Colab, chọn **T4 GPU**, thêm `NGROK_KEY` và `MODEL_API_KEY` vào Secrets rồi Run all. Colab chỉ có một T4 nên bản này không hỗ trợ LoRA.
 
 > ⚠️ [Quy định của Colab](https://research.google.com/colaboratory/faq.html) hạn chế dùng máy của họ làm dịch vụ web, tài khoản miễn phí có thể bị ngắt bất cứ lúc nào. Chỉ dùng để thử nghiệm ngắn. Không chạy cùng lúc với bản Kaggle nếu dùng chung tài khoản ngrok miễn phí.
 
-## 🔧 Cập nhật dữ liệu
+</details>
+
+## Dữ liệu
+
+Kho dữ liệu gồm 382 trường: các trường đại học cả nước, cùng cao đẳng, trung cấp ở Hà Nội. Điểm chuẩn, tuyển sinh có đến 2026 (một số trường đã có thông tin 2027). Agent biết năm của từng mục, nên chỉ tìm thêm trên web khi số liệu đã cũ.
+
+<details>
+<summary><b>Cập nhật dữ liệu</b></summary>
 
 **Các trường cả nước** – chạy lại sau khi các trường công bố điểm chuẩn (khoảng tháng 8) và khi có đề án tuyển sinh mới:
 
@@ -205,26 +271,18 @@ Thêm `--cache THƯ_MỤC` để giữ các trang đã tải. Nguồn là diemth
 
 > ⚠️ Kiểm tra lúc 12/2026: trang nguồn của hai script này (hoctap.coccoc.com) đã mất tên ngành và phần lớn điểm chuẩn, học phí thì chưa cập nhật. Chạy lại sẽ ghi đè dữ liệu tốt hơn đang có.
 
-### Quy trình RAG
+</details>
 
-- **Nạp** (`make import`): bỏ Markdown và link, cắt đoạn theo từng trường thông tin (phương thức, hồ sơ, đối tượng...), tối đa khoảng 600 ký tự; tách từ đơn và cụm hai từ, có dấu và không dấu; ghi năm mà nội dung nói tới.
-- **Tìm** (`search_universities`): agent đưa ra vài cách diễn đạt của cùng một ý; PostgreSQL chấm mỗi đoạn 70% theo từ khoá (từ hiếm nặng hơn) và 30% theo vector, rồi giữ đoạn tốt nhất của mỗi trường.
-- **Đo** (`make eval-rag`): 48 câu hỏi trong `tests/rag/queries.json`. Trên dữ liệu 08/2025: 82% trường đúng nằm trong 12 kết quả đầu, 88% với 25. Sau khi thêm dữ liệu 2026: 67% và 76%, phần lớn vì nhãn gắn theo dữ liệu 08/2025 đã cũ (ví dụ trường nay mới nhận IELTS), nên cần gắn nhãn lại trước khi dùng để so sánh. Ba câu hỏi về số tiền học phí được đo thêm với `find_tuition`: tìm được 36/43 trường đúng. Đã thử `multilingual-e5-base`: chậm gấp đôi mà không tốt hơn.
+## API
 
-Trường có tên gọi khác chưa được nhận ra thì thêm vào `data/universities/aliases.json` rồi chạy lại `make import`.
-
-## 📖 API
-
-Swagger tại `http://localhost:8000/docs`. Các endpoint chat cần cookie đăng nhập.
+Swagger ở `http://localhost:8000/docs`, chỉ mở khi `IS_DEVELOPMENT=true`. Trừ `GET /models`, các endpoint dưới đây cần cookie đăng nhập.
 
 | Endpoint | Việc |
 |---|---|
+| `POST /chat` | Hỏi agent, trả về luồng sự kiện NDJSON |
+| `GET /sessions` · `GET /session/{id}/messages` · `DELETE /session/{id}` | Lịch sử trò chuyện |
 | `GET /models` | Các model gọi bằng API key trong `.env` |
 | `GET /model-servers` · `POST /model-servers` · `DELETE /model-servers/{id}` | Máy chủ mô hình của người dùng: trạng thái, kết nối, gỡ |
-| `GET /` | Trang giới thiệu, không cần đăng nhập |
-| `GET /chat` | Trang chat |
-| `POST /chat` | Hỏi agent, trả về luồng sự kiện NDJSON |
-| `GET /sessions` · `GET /session/{id}/messages` · `DELETE /session/{id}` | Lịch sử |
 
 ```json
 POST /chat
@@ -235,9 +293,40 @@ POST /chat
 }
 ```
 
-Mỗi dòng trả về là một sự kiện: `start` (session_id), `step` (việc agent đang làm), `text` (đoạn câu trả lời), `discard` (bỏ phần chữ đã gửi), cuối cùng là `done` (model_id, sources) hoặc `error`.
+Mỗi dòng trả về là một sự kiện: `start` (session_id), `step` (việc agent đang làm), `text` (đoạn câu trả lời), `discard` (bỏ phần chữ đã gửi), cuối cùng là `done` (model_id, sources, ended) hoặc `error`.
 
-## 📊 Token đã dùng
+Giới hạn: mỗi tài khoản hỏi 10 câu mỗi phút; nhập sai mật khẩu 10 lần trong 15 phút thì phải chờ. Bộ đếm nằm trong RAM nên chỉ đúng khi chạy một tiến trình (`api/limits.py`).
+
+## Phát triển
+
+```
+uniadmission/
+├── agents/        base (vòng lặp agent), orchestrator, web_researcher, history (chọn phần hội thoại gửi lại), prompts
+├── tools/         base (khung tool), universities (kho dữ liệu), web (Brave, đọc trang), pdf, cache (nhớ tạm),
+│                  excerpt (rút gọn theo câu hỏi), schools và provinces (nhận diện tên trường, tỉnh)
+├── llm/           providers (các model và dự phòng), ocr (đọc PDF scan), embeddings (multilingual-e5-small)
+├── rag/           text (làm sạch, tách từ), chunking (cắt đoạn), search (tìm kiếm lai)
+├── services/      chat (chạy agent và phát sự kiện), model_servers (máy chủ mô hình của người dùng)
+├── database/      connection, models, migrations/*.sql, repositories/
+├── api/           ứng dụng FastAPI: main, routes/, schemas, deps, limits (giới hạn số lượt)
+├── web/           giao diện: templates/, static/{css,js,img}
+├── core/          config (.env), security (JWT, mật khẩu), net (chặn gọi vào mạng nội bộ), types
+├── cli/           import_universities, migrate_sqlite, usage
+└── mcp_server.py  mở các tool cho ứng dụng ngoài qua MCP
+data/universities/ cả nước: scores.json (điểm chuẩn mới nhất), admissions.json (tuyển sinh, học phí từng ngành);
+                   Hà Nội 08/2025: universities.json (từ raw.json), tuition.json (học phí dạng số), extra.json (trường bổ sung);
+                   aliases.json (tên gọi khác)
+scripts/           crawl và định dạng dữ liệu, dựng hình con cú
+finetune/          tạo dữ liệu, chấm điểm và notebook fine-tune Qwen
+kaggle/, colab/    notebook chạy Qwen bằng vLLM và mở ra ngoài qua ngrok
+tests/
+```
+
+### Test
+
+`make test` tạo database riêng `uniadmission_test` rồi xoá đi, không gọi LLM hay web.
+
+### Token đã dùng
 
 ```bash
 make usage            # 30 ngày gần nhất
@@ -245,11 +334,3 @@ make usage DAYS=7
 ```
 
 Mỗi câu trả lời được lưu kèm số token của từng agent (cột `chat_messages.usage`). Lệnh trên cộng theo model và theo loại câu hỏi (không tra cứu, tra kho dữ liệu, có tìm web), tách riêng phần input đã ăn cache vì giá rẻ hơn. Hội thoại đã xoá không được tính.
-
-## ✅ Test
-
-```bash
-make test
-```
-
-Test tạo database riêng `uniadmission_test` rồi xoá đi, không gọi LLM hay web.
