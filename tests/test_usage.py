@@ -26,3 +26,10 @@ async def test_summary(make_client, llm, knowledge):
     assert lines[2] == ["tất", "cả", "2", "3", "1,200", "800", "20", "1,000"]
     assert lines[3][:3] == ["(1", "lượt", "không"]
     assert lines[4][-6:] == ["1", "1", "0", "0", "0", "0"] and lines[5][-6:] == ["1", "2", "1,200", "800", "20", "2,000"]
+
+
+def test_scanned_files_are_counted_separately():
+    used = {"calls": 1, "measured": 1, "input": 50, "cached": 0, "output": 5}
+    lines = summarize([("openai:gpt", {"Điều phối": used, "Đọc PDF scan": {**used, "calls": 8, "measured": 8, "input": 900}}, [])])
+    scan = lines[lines.index("Đọc PDF scan") + 2].split()
+    assert scan[2:5] == ["1", "8", "900"] and lines[lines.index("openai:gpt") + 2].split()[2:5] == ["1", "1", "50"]

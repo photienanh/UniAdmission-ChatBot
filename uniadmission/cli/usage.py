@@ -9,6 +9,7 @@ from collections import defaultdict
 
 from uniadmission.database.connection import engine, run_migrations
 from uniadmission.database.repositories import chats
+from uniadmission.tools.web import SCAN_READER
 
 WEB_AGENT = "Tìm web"
 
@@ -23,6 +24,10 @@ def summarize(rows: list[tuple[str, dict, list]]) -> list[str]:
     """`rows`: model, usage và steps của từng câu trả lời."""
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for model_id, usage, steps in rows:
+        if scan := usage.get(SCAN_READER):  # Luôn do DeepSeek đọc, dù câu hỏi dùng model nào
+            usage = {name: used for name, used in usage.items() if name != SCAN_READER}
+            if scan["calls"]:
+                groups[SCAN_READER, "tất cả"].append(scan)
         total = {key: sum(agent[key] for agent in usage.values()) for key in ("calls", "measured", "input", "cached", "output")}
         groups[model_id, "tất cả"].append(total)
         groups[model_id, kind(usage, steps)].append(total)

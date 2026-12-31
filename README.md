@@ -21,7 +21,7 @@ Câu hỏi ──► Agent điều phối ◄───────────�
               ├─► search_universities ─────┤  tìm lai: từ khoá + ngữ nghĩa (pgvector)
               └─► research_web ──► Agent tìm web ◄─┐
                                      ├─► search_web┤  Brave Search, xếp hạng lại
-                                     └─► read_page ┘  đọc nội dung trang
+                                     └─► read_page ┘  đọc trang web, file PDF
 ```
 
 - **Agent điều phối** (`agents/orchestrator.py`) nói chuyện với người dùng. Mỗi lượt nó gọi một hoặc nhiều tool cùng lúc, đọc kết quả rồi quyết định tra tiếp hay trả lời. Câu hỏi thiếu thông tin quan trọng (chưa rõ trường nào, nhờ chọn trường mà chưa có điểm...) thì nó hỏi lại người dùng; câu hỏi lại là một câu trả lời bình thường, lượt sau agent đọc tiếp từ lịch sử hội thoại.
@@ -63,6 +63,8 @@ Người dùng chọn model bằng nút cạnh ô nhập câu hỏi; chỉ model
 
 Ngoài ra mỗi người dùng tự kết nối được [máy chủ mô hình](#️-máy-chủ-mô-hình) của mình. Mọi model đều chạy cùng một agent, cùng prompt và công cụ.
 
+File PDF scan được DeepSeek V4.1 Flash đọc từ ảnh, dù người dùng chọn model nào: gọi OpenRouter trước, lỗi thì gọi thẳng DeepSeek, không có cả hai key thì bỏ qua. Mỗi file chỉ đọc 8 trang đầu và được lưu lại trong bảng `pdf_texts` nên chỉ trả tiền một lần.
+
 ## 🚀 Cài đặt
 
 Cần Python 3.12+, Docker và `make`.
@@ -94,7 +96,7 @@ Lệnh này chép người dùng (giữ nguyên mật khẩu) và lịch sử ch
 ```
 uniadmission/
 ├── agents/        base (vòng lặp agent), orchestrator, web_researcher, prompts
-├── tools/         base (khung tool), universities (kho dữ liệu), web (Brave), schools (nhận diện tên trường)
+├── tools/         base (khung tool), universities (kho dữ liệu), web (Brave), pdf, schools (nhận diện tên trường)
 ├── mcp_server.py  mở các tool cho ứng dụng ngoài qua MCP
 ├── rag/           text (làm sạch, tách từ), chunking (cắt đoạn), search (tìm kiếm lai)
 ├── llm/           providers (GPT, DeepSeek, OpenRouter và dự phòng), embeddings (multilingual-e5-small)

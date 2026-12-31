@@ -24,6 +24,8 @@ mcp==2.4.1
 # Tìm kiếm và trích xuất web
 httpx==0.29.0
 trafilatura==2.4.0
+pypdfium2==5.16.1
+Pillow==13.0.0
 
 # Embedding chạy trên CPU
 torch==2.16.0+cpu

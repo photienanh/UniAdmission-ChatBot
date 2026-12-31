@@ -64,7 +64,7 @@ def database():
 async def clean_state(monkeypatch):
     async with session() as db:
         assert await db.scalar(text("SELECT current_database()")) == TEST_DB
-        await db.execute(text("TRUNCATE users, universities CASCADE"))
+        await db.execute(text("TRUNCATE users, universities, pdf_texts CASCADE"))
     model_servers._statuses.clear()
     for limit in (limits.password_by_account, limits.password_by_ip, limits.register_by_ip, limits.chat_by_user):
         limit.clear()
@@ -227,9 +227,9 @@ def fake_web(monkeypatch):
         seen.append(url)
         if "chet" in url:
             raise httpx.ConnectError("chết")
-        return "Học bổng 10 triệu"
+        return web.Page("Học bổng 10 triệu")
 
     monkeypatch.setattr(settings, "brave_api_key", "key")
     monkeypatch.setattr(web, "_brave_search", search)
-    monkeypatch.setattr(web, "_fetch_text", fetch)
+    monkeypatch.setattr(web, "_fetch_page", fetch)
     return seen

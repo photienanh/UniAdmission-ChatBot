@@ -142,3 +142,12 @@ class UniversityChunk(Base):
     content: Mapped[str]
     terms: Mapped[list[str]]
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
+
+
+class PdfText(Base):
+    __tablename__ = "pdf_texts"
+
+    sha256: Mapped[str] = mapped_column(primary_key=True)
+    content: Mapped[str]
+    total_pages: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())

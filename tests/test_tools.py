@@ -311,7 +311,7 @@ async def test_only_search_results_can_be_read(monkeypatch, url):
     async def fetch(url):
         pytest.fail("không được tải trang")
 
-    monkeypatch.setattr(web, "_fetch_text", fetch)
+    monkeypatch.setattr(web, "_fetch_page", fetch)
     with pytest.raises(ToolError, match="Chỉ đọc được URL"):
         await web.read_page(url=url).run(context())
 
