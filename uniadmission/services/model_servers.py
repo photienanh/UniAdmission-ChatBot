@@ -54,7 +54,7 @@ def normalize_url(raw: str) -> str:
     except ValueError:
         host = None
     if not host or parts.scheme not in ("http", "https") or parts.username or parts.password:
-        raise ServerError("Địa chỉ không hợp lệ. Ví dụ: https://ten-cua-ban.ngrok-free.app/v1")
+        raise ServerError("Địa chỉ không hợp lệ. Ví dụ: https://dia-chi-may-chu/v1")
     path = parts.path.rstrip("/")
     path = next((path.removesuffix(e) for e in _ENDPOINTS if path.endswith(e)), path)
     host = f"[{host}]" if ":" in host else host
