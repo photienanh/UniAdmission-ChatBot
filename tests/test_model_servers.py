@@ -40,7 +40,7 @@ class FakeServer:
         if self.error:
             return self.error
         turn = self.turns.pop(0)
-        while self.requests[-1]["tool_choice"] == "none" and not isinstance(turn, str):
+        while self.requests[-1].get("tool_choice") == "none" and not isinstance(turn, str):
             turn = self.turns.pop(0)
         deltas = [{"content": c} for c in turn] if isinstance(turn, str) else [
             {"tool_calls": [{"index": i, "id": f"c{i}", "type": "function",
@@ -309,8 +309,9 @@ async def test_web_search_is_lighter_on_the_server(make_client, server, fake_web
     client = await make_client("alice")
     model_id = (await connect(client))["models"][0]["id"]
     server.turns = [[("research_web", {"task": "a"}), ("research_web", {"task": "b"})],
-                    *[[("search_web", {"query": "x"})]] * web_researcher.SERVER_STEPS, "báo cáo", "xong"]
+                    "x\ny\nz", "báo cáo", "xong"]
     _, answer = await ask(client, model_id=model_id)
+    assert [q for q in fake_web if not q.startswith("http")] == ["x", "y"][:web_researcher.SERVER_QUERIES]
     assert answer == "xong" and "hết số nhiệm vụ" in server.requests[-1]["messages"][-1]["content"]
 
 

@@ -1,4 +1,4 @@
-"""Vòng lặp chung của mọi agent: gọi LLM → chạy tool → đưa kết quả cho LLM, tới khi LLM trả lời."""
+"""Vòng lặp của agent: gọi LLM → chạy tool → đưa kết quả cho LLM, tới khi LLM trả lời. Luồng tìm web dùng `ask_once`."""
 
 import asyncio
 import json
@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from uniadmission.agents import prompts
 from uniadmission.agents.history import cut
-from uniadmission.core.types import GenerationParams
+from uniadmission.core.types import GenerationParams, Usage
 from uniadmission.llm import providers
 from uniadmission.tools.base import MAX_RESULT_CHARS, RunContext, Tool, ToolError
 
@@ -76,11 +76,7 @@ class Agent:
                         break
 
             usage = reply.usage_metadata
-            if usage:
-                used["measured"] += 1
-                used["input"] += usage["input_tokens"]
-                used["cached"] += (usage.get("input_token_details") or {}).get("cache_read") or 0
-                used["output"] += usage["output_tokens"]
+            _count(used, reply)
             text = str(reply.text)
             calls = [*reply.tool_calls, *reply.invalid_tool_calls]
             ctx.truncated = room < 0 or _hit_limit(reply)
@@ -146,6 +142,30 @@ class Agent:
         finally:
             ctx.finish_step(shown, ok)
         return ToolMessage(cut(result, limit), tool_call_id=call["id"], status="success" if ok else "error")
+
+
+async def ask_once(name: str, messages: list[BaseMessage], params: GenerationParams, ctx: RunContext) -> str:
+    """Gọi LLM đúng một lượt, không có tool. `name` là tên agent trong thống kê token."""
+    used = ctx.usage_of(name)
+    used["calls"] += 1
+    reply, room = None, MAX_REPLY_CHARS
+    async with aclosing(providers.stream(messages, params, first=ctx.provider)) as chunks:
+        async for provider, chunk in chunks:
+            ctx.provider = provider
+            reply = chunk if reply is None else reply + chunk
+            room -= len(chunk.text)
+            if room < 0:
+                break
+    _count(used, reply)
+    return str(reply.text)[:MAX_REPLY_CHARS]
+
+
+def _count(used: Usage, reply: AIMessageChunk) -> None:
+    if usage := reply.usage_metadata:
+        used["measured"] += 1
+        used["input"] += usage["input_tokens"]
+        used["cached"] += (usage.get("input_token_details") or {}).get("cache_read") or 0
+        used["output"] += usage["output_tokens"]
 
 
 def _tokens(messages: list[BaseMessage]) -> int:

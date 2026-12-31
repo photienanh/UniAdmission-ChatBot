@@ -64,6 +64,14 @@ class search_web(Tool):
         return f"Tìm web “{self.query}”"
 
     async def run(self, ctx: RunContext) -> str:
+        results = await self.find(ctx)
+        if not results:
+            return "Không có kết quả, hãy thử từ khoá khác."
+        return "\n\n".join(rows_that_fit(
+            [f"{r['title']}\n{r['url']}\n{r.get('description') or ''}" for r in results], self._max_chars, "\n\n"))
+
+    async def find(self, ctx: RunContext) -> list[dict]:
+        """Các kết quả, hợp nhất đứng đầu; từ đây `read_page` được đọc chúng."""
         key = (" ".join(self.query.lower().split()), self.published_within)
         found = _found.get(key)
         if found is None:
@@ -76,11 +84,8 @@ class search_web(Tool):
             if found:
                 _found.put(key, found)
         results = (await _rank(found, self.query, self.prefer_official))[:MAX_RESULTS]
-        if not results:
-            return "Không có kết quả, hãy thử từ khoá khác."
         ctx.web_results.update({r["url"]: r for r in results})
-        return "\n\n".join(rows_that_fit(
-            [f"{r['title']}\n{r['url']}\n{r.get('description') or ''}" for r in results], self._max_chars, "\n\n"))
+        return results
 
 
 class read_page(Tool):

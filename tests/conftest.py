@@ -28,6 +28,7 @@ from uniadmission.core.config import settings  # noqa: E402
 MAIN_DB = settings.postgres_db
 settings.postgres_db = TEST_DB = f"{MAIN_DB}_test{os.getenv('PYTEST_XDIST_WORKER', '')}"
 
+from uniadmission.agents import prompts  # noqa: E402
 from uniadmission.api import limits  # noqa: E402
 from uniadmission.api.main import app  # noqa: E402
 from uniadmission.cli.import_universities import tuition_rows  # noqa: E402
@@ -109,7 +110,7 @@ class FakeLLM:
     """Thay các provider thật bằng kịch bản.
 
     Mỗi lượt là một chuỗi (câu trả lời) hoặc danh sách `(tool, tham số)`; hết kịch bản thì trả lời "xin chào".
-    Agent tìm web có kịch bản riêng, nhận ra qua tool nó được gắn.
+    Luồng tìm web có kịch bản riêng (từ khoá, số thứ tự trang cần đọc, rồi báo cáo), nhận ra qua system prompt.
     """
 
     def __init__(self):
@@ -137,7 +138,7 @@ class FakeModel:
         llm = self.llm
         if self.provider_id in llm.failing:
             raise RuntimeError("secret detail")
-        if "search_web" in self.names:
+        if messages[0].content == prompts.web_researcher():
             turns, received = llm.web_turns, llm.web_received
         else:
             turns, received = llm.turns, llm.received

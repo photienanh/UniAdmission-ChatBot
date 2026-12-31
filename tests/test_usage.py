@@ -12,7 +12,7 @@ async def test_tokens_are_saved_for_each_agent(make_client, llm, fake_web, knowl
     assert question.usage == {}
     assert answer.usage == {
         "Điều phối": {"calls": 3, "measured": 3, "input": 300, "cached": 180, "output": 21},
-        "Tìm web": {"calls": 2, "measured": 2, "input": 200, "cached": 120, "output": 14}}
+        "Tìm web": {"calls": 4, "measured": 4, "input": 400, "cached": 240, "output": 28}}
 
 
 async def test_summary(make_client, llm, knowledge):

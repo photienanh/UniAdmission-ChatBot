@@ -10,6 +10,7 @@ from uniadmission.agents.history import recent, with_known_data
 from uniadmission.database.repositories import chats
 from uniadmission.llm import providers
 from uniadmission.services import chat
+from uniadmission.tools import web
 
 LOOKUP = ("lookup_universities", {"schools": ["UET"], "sections": ["diem_chuan"]})
 
@@ -57,15 +58,12 @@ async def test_tools_in_one_turn_run_together(make_client, llm, knowledge, monke
 
 async def test_delegates_to_web_agent(make_client, llm, knowledge, fake_web):
     llm.turns = [[("research_web", {"task": "Học bổng UET 2026"})], "Có học bổng"]
-    llm.web_turns = [
-        [("search_web", {"query": "học bổng UET"})],
-        [("read_page", {"url": "https://uet.vnu.edu.vn/hb"}), ("read_page", {"url": "https://chet.example/x"})],
-        "Báo cáo: 10 triệu",
-    ]
+    llm.web_turns = ["- học bổng UET", "Báo cáo: 10 triệu"]  # Ít kết quả thì đọc hết, không cần chọn
     data, answer = await ask(await make_client("alice"), text="Học bổng?")
     assert answer == "Có học bổng"  # Chữ của agent con không lẫn vào câu trả lời
     assert fake_web == ["học bổng UET", "https://uet.vnu.edu.vn/hb", "https://chet.example/x"]
-    assert llm.web_received[0][-1].content == "Học bổng UET 2026"
+    assert "Học bổng UET 2026" in llm.web_received[0][-1].content
+    assert "Học bổng 10 triệu" in llm.web_received[1][-1].content
     assert last_results(llm.received[1]) == ["Báo cáo: 10 triệu"]
     assert [s["url"] for s in data["sources"]] == ["https://uet.vnu.edu.vn/hb"]
     steps = {e["label"]: e["status"] for e in data["events"] if e["type"] == "step"}
@@ -99,15 +97,58 @@ async def test_agent_answers_when_time_is_up(make_client, llm, knowledge, monkey
 async def test_number_of_web_tasks_is_limited(make_client, llm, fake_web):
     llm.turns = [[("research_web", {"task": str(i)}) for i in range(5)], "xong"]
     await ask(await make_client("alice"))
-    assert len(llm.web_received) == orchestrator.MAX_WEB_TASKS
+    assert len(llm.web_received) == orchestrator.MAX_WEB_TASKS * 2  # Mỗi nhiệm vụ: chọn từ khoá, báo cáo
     assert "hết số nhiệm vụ" in last_results(llm.received[1])[-1]
 
 
-async def test_web_agent_is_also_limited(make_client, llm, fake_web):
+async def test_web_flow_reads_the_chosen_pages_then_attached_files(make_client, llm, fake_web, monkeypatch):
+    async def search(client, query, published_within):
+        return [{"url": f"https://a.example/{i}", "title": f"Trang {i}", "description": ""} for i in range(8)]
+
+    read = []
+
+    async def fetch(url):
+        read.append(url)
+        if url.endswith("/hong"):
+            return web.Page("")
+        return web.Page("nội dung", {"https://a.example/bang.pdf": "Bảng"} if url.endswith(".example/5") else {})
+
+    monkeypatch.setattr(web, "_brave_search", search)
+    monkeypatch.setattr(web, "_fetch_page", fetch)
+    monkeypatch.setattr(web_researcher, "PAGES", 1)
+    chosen = []
+
+    async def pick(self, ctx):  # Giữ thứ tự của máy tìm kiếm để biết số thứ tự nào là trang nào
+        found = await search(None, "", "")
+        ctx.web_results.update({r["url"]: r for r in found})
+        chosen.append(self.query)
+        return found
+
+    monkeypatch.setattr(web.search_web, "find", pick)
     llm.turns = [[("research_web", {"task": "x"})]]
-    llm.web_turns = [[("search_web", {"query": "x"})]] * 50
+    asks = "ĐỌC: http://169.254.169.254/\nĐỌC: https://a.example/bang.pdf"
+    llm.web_turns = ["a\nb", "6, 99", asks, asks]
     await ask(await make_client("alice"))
-    assert len(llm.web_received) == web_researcher.MAX_STEPS + 1
+    assert chosen == ["a", "b"] and read == ["https://a.example/5", "https://a.example/bang.pdf"]
+    # Chỉ được đọc thêm file một lần
+    assert ["ĐỌC:" in m[-1].content for m in llm.web_received] == [False, False, True, False]
+
+
+async def test_web_flow_reports_when_time_is_up(make_client, llm, fake_web, monkeypatch):
+    monkeypatch.setattr(web_researcher, "MAX_SECONDS", -1)
+    llm.turns = [[("research_web", {"task": "x"})]]
+    await ask(await make_client("alice"))
+    assert len(llm.web_received) == 2 and not [q for q in fake_web if q.startswith("http")]
+    assert "Học bổng UET" in llm.web_received[1][-1].content  # Vẫn có mô tả của các kết quả
+
+
+async def test_school_short_names_are_explained(make_client, llm, knowledge):
+    client = await make_client("alice")
+    for text in ("uet cntt bao nhieu diem", "Đại học Ngoại thương lấy bao nhiêu?", "xin chào"):
+        await ask(client, text=text)
+    asked = [m[-1].content for m in llm.received]
+    assert "Đại học Công nghệ - Đại học Quốc gia Hà Nội" in asked[0]
+    assert asked[1:] == ["Đại học Ngoại thương lấy bao nhiêu?", "xin chào"]
 
 
 @pytest.mark.parametrize("call, message", [
@@ -232,7 +273,8 @@ async def test_agent_can_ask_back_and_continue_from_the_reply(make_client, llm, 
     assert answer == "Bạn hỏi trường nào?" and data["sources"] == []
     _, answer = await ask(client, text="UET", session_id=data["session_id"])
     assert answer == "27.1 điểm"
-    assert [m.content for m in llm.received[1][1:]] == ["Điểm chuẩn bao nhiêu?", "Bạn hỏi trường nào?", "UET"]
+    assert [m.content for m in llm.received[1][1:-1]] == ["Điểm chuẩn bao nhiêu?", "Bạn hỏi trường nào?"]
+    assert llm.received[1][-1].content.startswith("UET\n\n(Tên trường")
 
 
 # --- Nhớ, dừng, bị cụt ---
@@ -247,7 +289,7 @@ async def test_looked_up_data_is_remembered(make_client, llm, knowledge):
     # Lịch sử giữ nguyên như đã hiển thị, dữ liệu chỉ nằm ở tin nhắn cuối
     assert [m.content for m in llm.received[-1][1:-1]] == ["Điểm chuẩn UET?", "26.26 điểm"]
     await ask(client, text="Còn FTU?", session_id=data["session_id"])
-    assert llm.received[-1][-1].content == "Còn FTU?"
+    assert llm.received[-1][-1].content.startswith("Còn FTU?\n\n(Tên trường")
     messages = (await client.get(f"/session/{data['session_id']}/messages")).json()["messages"]
     assert [m["text"] for m in messages if m["role"] == "user"] == ["Điểm chuẩn UET?", "Ngành nào thấp nhất?", "Còn FTU?"]
 

@@ -8,6 +8,7 @@
   <img alt="Docker" src="https://img.shields.io/badge/Docker-2496ED?logo=docker&amp;logoColor=white">
   <img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&amp;logoColor=white">
   <img alt="LangChain" src="https://img.shields.io/badge/LangChain-1C7C6C?logo=langchain&amp;logoColor=white">
+  <img alt="LangGraph" src="https://img.shields.io/badge/LangGraph-1C3C3C?logo=langgraph&amp;logoColor=white">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-6E56CF?logo=modelcontextprotocol&amp;logoColor=white">
   <img alt="DeepSeek" src="https://img.shields.io/badge/DeepSeek-4D6BFE?logo=deepseek&amp;logoColor=white">
   <img alt="OpenAI" src="https://img.shields.io/badge/OpenAI-412991?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyBmaWxsPSJ3aGl0ZSIgcm9sZT0iaW1nIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI%2BPHRpdGxlPk9wZW5BSTwvdGl0bGU%2BPHBhdGggZD0iTTIyLjI4MTkgOS44MjExYTUuOTg0NyA1Ljk4NDcgMCAwIDAtLjUxNTctNC45MTA4IDYuMDQ2MiA2LjA0NjIgMCAwIDAtNi41MDk4LTIuOUE2LjA2NTEgNi4wNjUxIDAgMCAwIDQuOTgwNyA0LjE4MThhNS45ODQ3IDUuOTg0NyAwIDAgMC0zLjk5NzcgMi45IDYuMDQ2MiA2LjA0NjIgMCAwIDAgLjc0MjcgNy4wOTY2IDUuOTggNS45OCAwIDAgMCAuNTExIDQuOTEwNyA2LjA1MSA2LjA1MSAwIDAgMCA2LjUxNDYgMi45MDAxQTUuOTg0NyA1Ljk4NDcgMCAwIDAgMTMuMjU5OSAyNGE2LjA1NTcgNi4wNTU3IDAgMCAwIDUuNzcxOC00LjIwNTggNS45ODk0IDUuOTg5NCAwIDAgMCAzLjk5NzctMi45MDAxIDYuMDU1NyA2LjA1NTcgMCAwIDAtLjc0NzUtNy4wNzI5em0tOS4wMjIgMTIuNjA4MWE0LjQ3NTUgNC40NzU1IDAgMCAxLTIuODc2NC0xLjA0MDhsLjE0MTktLjA4MDQgNC43NzgzLTIuNzU4MmEuNzk0OC43OTQ4IDAgMCAwIC4zOTI3LS42ODEzdi02LjczNjlsMi4wMiAxLjE2ODZhLjA3MS4wNzEgMCAwIDEgLjAzOC4wNTJ2NS41ODI2YTQuNTA0IDQuNTA0IDAgMCAxLTQuNDk0NSA0LjQ5NDR6bS05LjY2MDctNC4xMjU0YTQuNDcwOCA0LjQ3MDggMCAwIDEtLjUzNDYtMy4wMTM3bC4xNDIuMDg1MiA0Ljc4MyAyLjc1ODJhLjc3MTIuNzcxMiAwIDAgMCAuNzgwNiAwbDUuODQyOC0zLjM2ODV2Mi4zMzI0YS4wODA0LjA4MDQgMCAwIDEtLjAzMzIuMDYxNUw5Ljc0IDE5Ljk1MDJhNC40OTkyIDQuNDk5MiAwIDAgMS02LjE0MDgtMS42NDY0ek0yLjM0MDggNy44OTU2YTQuNDg1IDQuNDg1IDAgMCAxIDIuMzY1NS0xLjk3MjhWMTEuNmEuNzY2NC43NjY0IDAgMCAwIC4zODc5LjY3NjVsNS44MTQ0IDMuMzU0My0yLjAyMDEgMS4xNjg1YS4wNzU3LjA3NTcgMCAwIDEtLjA3MSAwbC00LjgzMDMtMi43ODY1QTQuNTA0IDQuNTA0IDAgMCAxIDIuMzQwOCA3Ljg3MnptMTYuNTk2MyAzLjg1NThMMTMuMTAzOCA4LjM2NCAxNS4xMTkyIDcuMmEuMDc1Ny4wNzU3IDAgMCAxIC4wNzEgMGw0LjgzMDMgMi43OTEzYTQuNDk0NCA0LjQ5NDQgMCAwIDEtLjY3NjUgOC4xMDQydi01LjY3NzJhLjc5Ljc5IDAgMCAwLS40MDctLjY2N3ptMi4wMTA3LTMuMDIzMWwtLjE0Mi0uMDg1Mi00Ljc3MzUtMi43ODE4YS43NzU5Ljc3NTkgMCAwIDAtLjc4NTQgMEw5LjQwOSA5LjIyOTdWNi44OTc0YS4wNjYyLjA2NjIgMCAwIDEgLjAyODQtLjA2MTVsNC44MzAzLTIuNzg2NmE0LjQ5OTIgNC40OTkyIDAgMCAxIDYuNjgwMiA0LjY2ek04LjMwNjUgMTIuODYzbC0yLjAyLTEuMTYzOGEuMDgwNC4wODA0IDAgMCAxLS4wMzgtLjA1NjdWNi4wNzQyYTQuNDk5MiA0LjQ5OTIgMCAwIDEgNy4zNzU3LTMuNDUzN2wtLjE0Mi4wODA1TDguNzA0IDUuNDU5YS43OTQ4Ljc5NDggMCAwIDAtLjM5MjcuNjgxM3ptMS4wOTc2LTIuMzY1NGwyLjYwMi0xLjQ5OTggMi42MDY5IDEuNDk5OHYyLjk5OTRsLTIuNTk3NCAxLjQ5OTctMi42MDY3LTEuNDk5N1oiLz48L3N2Zz4%3D">
@@ -106,14 +107,17 @@ Câu hỏi ──► Agent điều phối ◄───────────�
               ├─► find_majors ─────────────┤  lọc điểm chuẩn theo ngành, năm, khoảng điểm
               ├─► find_tuition ────────────┤  lọc học phí theo ngành, mức tiền mỗi năm
               ├─► search_universities ─────┤  tìm lai: từ khoá + ngữ nghĩa (pgvector)
-              └─► research_web ──► Agent tìm web ◄─┐
-                                     ├─► search_web┤  Brave Search, xếp hạng lại
-                                     └─► read_page ┘  đọc trang web, file PDF
+              └─► research_web ──► luồng tìm web (LangGraph)
+
+plan ──► search ──► pick ──► read ──► write ──► báo cáo cho agent điều phối
+                              ▲         │
+                              └─────────┘ đọc thêm file PDF đính kèm, tối đa một lần
 ```
 
 - **Agent điều phối** (`agents/orchestrator.py`) nói chuyện với người dùng. Mỗi lượt nó gọi một hoặc nhiều tool cùng lúc, đọc kết quả rồi quyết định tra tiếp hay trả lời.
-- **Agent tìm web** (`agents/web_researcher.py`) nhận nhiệm vụ từ agent điều phối, tự tìm, chọn trang để đọc, đổi từ khoá, rồi báo cáo lại kèm URL. Nhờ tách riêng, nội dung dài của các trang web không lẫn vào hội thoại.
-- Cả hai dùng chung vòng lặp trong `agents/base.py`, có giới hạn số lượt, thời gian và số trang web.
+- **Vòng lặp của agent** (`agents/base.py`) có giới hạn số lượt và thời gian.
+- **Tên trường viết tắt** trong câu hỏi ("neu marketing") được giải nghĩa sẵn cho agent, vì model hay bỏ sót khi người dùng gõ thường, không dấu.
+- **Luồng tìm web** (`agents/web_researcher.py`) là một graph LangGraph, nhận nhiệm vụ từ agent điều phối rồi báo cáo lại kèm URL. LLM chọn từ khoá (`plan`), chọn trang (`pick`) và viết báo cáo (`write`); việc tìm (`search`, qua Brave Search, xếp hạng lại bằng embedding) và đọc trang web, file PDF (`read`) do code chạy song song, trang lỗi thì đọc trang kế tiếp. Nhờ tách riêng, nội dung dài của các trang web không lẫn vào hội thoại.
 - **PDF scan** được DeepSeek V4.1 Flash đọc từ ảnh, dù người dùng chọn model nào: gọi OpenRouter trước, lỗi thì gọi thẳng DeepSeek, không có cả hai key thì bỏ qua. Mỗi file chỉ đọc 8 trang đầu; đọc trọn vẹn thì được lưu trong bảng `pdf_texts` nên chỉ trả tiền một lần.
 - **Bộ nhớ tạm:** kết quả tìm web và trang đã đọc được giữ trong RAM 3 giờ, dùng chung cho mọi người dùng (`CACHE_SECONDS` trong `tools/web.py`).
 
@@ -127,7 +131,7 @@ Trường có tên gọi khác chưa được nhận ra thì thêm vào `data/un
 
 ### Thêm tool
 
-Tạo một class kế thừa `Tool` (`tools/base.py`): tên class là tên tool, docstring là mô tả, field là tham số, `run()` trả về văn bản cho model. Thêm class vào `UNIVERSITY_TOOLS` hoặc `WEB_TOOLS` thì cả agent lẫn MCP server đều có tool đó.
+Tạo một class kế thừa `Tool` (`tools/base.py`): tên class là tên tool, docstring là mô tả, field là tham số, `run()` trả về văn bản cho model. Thêm class vào `UNIVERSITY_TOOLS` thì cả agent lẫn MCP server đều có tool đó. `WEB_TOOLS` chỉ dành cho MCP server; muốn đổi cách tìm web của agent thì sửa graph trong `agents/web_researcher.py`.
 
 <details>
 <summary><b>Dùng các tool từ ứng dụng khác qua MCP</b></summary>
@@ -204,7 +208,7 @@ Model nhỏ chạy cùng agent với model API, chỉ khác là agent phải tí
 - **Lịch sử:** tối đa 1/4 chỗ. Khi đầy thì bỏ một nửa cũ nhất cùng lúc để prefix cache còn dùng được, những điều người dùng đã nói được nhắc lại ngắn gọn.
 - **Dữ liệu đã tra:** nguồn của 2 câu trả lời gần nhất được gửi kèm câu hỏi, tối đa 1/5 chỗ, để câu hỏi nối tiếp không phải tra lại. Các bảng số liệu phải còn đủ mới được gửi; thiếu dòng hay thiếu trường thì agent tra lại, vì bảng thiếu làm model kết luận sai cao nhất, thấp nhất.
 - **So sánh nhiều trường:** số dòng của bảng điểm chuẩn, học phí được chia đều cho các trường được hỏi.
-- **Tìm web:** 1 nhiệm vụ, 3 lượt, 3 trang mỗi câu hỏi (model API: 3, 5, 5).
+- **Tìm web:** mỗi câu hỏi 1 nhiệm vụ (model API: 3); mỗi nhiệm vụ 2 từ khoá, 3 trang, thêm 1 file PDF đính kèm (model API: 3, 4, 2).
 
 </details>
 
@@ -298,7 +302,7 @@ Giới hạn: mỗi tài khoản hỏi 10 câu mỗi phút; nhập sai mật kh�
 
 ```
 uniadmission/
-├── agents/        base (vòng lặp agent), orchestrator, web_researcher, history (chọn phần hội thoại gửi lại), prompts
+├── agents/        base (vòng lặp agent), orchestrator, web_researcher (graph tìm web), history (chọn phần hội thoại gửi lại), prompts
 ├── tools/         base (khung tool), universities (kho dữ liệu), web (Brave, đọc trang), pdf, cache (nhớ tạm),
 │                  excerpt (rút gọn theo câu hỏi), schools và provinces (nhận diện tên trường, tỉnh)
 ├── llm/           providers (các model và dự phòng), ocr (đọc PDF scan), embeddings (multilingual-e5-small)
