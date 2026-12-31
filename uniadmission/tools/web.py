@@ -21,6 +21,7 @@ from uniadmission.llm import embeddings, ocr
 from uniadmission.rag.text import search_key
 from uniadmission.tools import pdf
 from uniadmission.tools.base import RunContext, Tool, ToolError
+from uniadmission.tools.cache import TTLCache
 from uniadmission.tools.excerpt import excerpt, rows_that_fit
 from uniadmission.tools.schools import find_schools
 
@@ -38,11 +39,16 @@ MAX_REDIRECTS = 5
 PAGE_SECONDS = 15
 MAX_RESULTS = 8
 BRAVE_INTERVAL = 1.05
+CACHE_SECONDS = 3 * 3600  # Hỏi lại chuyện vừa tra thì không tải lại; ngắn để thông báo mới vẫn được thấy trong ngày
 _HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"}
 
 # Gói miễn phí của Brave giới hạn 1 request/giây cho cả ứng dụng
 _brave_lock = asyncio.Lock()
 _brave_last_call = 0.0
+
+# Dùng chung cho mọi người dùng vì chỉ chứa nội dung công khai. Chỉ lưu lần thành công
+_found: TTLCache[list[dict]] = TTLCache(CACHE_SECONDS, 500)
+_pages: TTLCache["Page"] = TTLCache(CACHE_SECONDS, 200)
 
 
 class search_web(Tool):
@@ -58,12 +64,17 @@ class search_web(Tool):
         return f"Tìm web “{self.query}”"
 
     async def run(self, ctx: RunContext) -> str:
-        try:
-            async with httpx.AsyncClient(timeout=10, headers=_HEADERS) as client:
-                found = await _brave_search(client, self.query, self.published_within)
-        except httpx.HTTPError as exc:
-            logger.warning("Brave Search lỗi: %r", exc)
-            raise ToolError("Không tìm được trên web lúc này.")
+        key = (" ".join(self.query.lower().split()), self.published_within)
+        found = _found.get(key)
+        if found is None:
+            try:
+                async with httpx.AsyncClient(timeout=10, headers=_HEADERS) as client:
+                    found = await _brave_search(client, self.query, self.published_within)
+            except httpx.HTTPError as exc:
+                logger.warning("Brave Search lỗi: %r", exc)
+                raise ToolError("Không tìm được trên web lúc này.")
+            if found:
+                _found.put(key, found)
         results = (await _rank(found, self.query, self.prefer_official))[:MAX_RESULTS]
         if not results:
             return "Không có kết quả, hãy thử từ khoá khác."
@@ -90,7 +101,11 @@ class read_page(Tool):
             raise ToolError("Đã hết số trang được đọc, hãy trả lời bằng thông tin đã có.")
         ctx.pages_left -= 1
         try:
-            page = await _fetch_page(self.url)
+            page = _pages.get(self.url)
+            if page is None:
+                page = await _fetch_page(self.url)
+                if page.text:
+                    _pages.put(self.url, page)
         except pdf.ScannedPdf as scan:
             page = Page(await self._read_scan(scan, ctx))
         except Exception as exc:
@@ -233,6 +248,8 @@ async def _download(url: str) -> bytes:
                 if response.next_request is not None:
                     request = response.next_request
                     continue
+                if response.is_error:  # Trang báo lỗi không phải nội dung cần đọc, càng không được lưu tạm
+                    return b""
                 kind = response.headers.get("content-type", "").lower()
                 is_html = "html" in kind
                 if not is_html and "pdf" not in kind and "octet-stream" not in kind:

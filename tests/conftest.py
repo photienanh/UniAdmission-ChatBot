@@ -66,6 +66,8 @@ async def clean_state(monkeypatch):
         assert await db.scalar(text("SELECT current_database()")) == TEST_DB
         await db.execute(text("TRUNCATE users, universities, pdf_texts CASCADE"))
     model_servers._statuses.clear()
+    web._found.clear()
+    web._pages.clear()
     for limit in (limits.password_by_account, limits.password_by_ip, limits.register_by_ip, limits.chat_by_user):
         limit.clear()
     # Mỗi test có event loop riêng, khoá của lần trước không dùng lại được

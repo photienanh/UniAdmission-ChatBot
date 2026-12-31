@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from functools import lru_cache
 from typing import Iterable
 
 from uniadmission.database.models import University
@@ -15,6 +16,11 @@ _HCMC = re.compile(r"\b(?:thành phố|thanh pho|tp)[\s.]*(?:hồ chí minh|ho c
 # Phần chỉ nơi học ở cuối tên: "Đại học Luật TP.HCM", "Đại học Luật Huế" đều hay được gọi là "Đại học Luật"
 _PLACE = re.compile(r"(?: đại học| đại học quốc gia)? (?:hà nội|hồ chí minh|huế|đà nẵng|thái nguyên|cần thơ|hải phòng)$")
 _NEXT_PROVINCE = re.compile(rf" (?:dai hoc (?:quoc gia )?)?({'|'.join(PROVINCE_KEYS)})\b")
+
+
+@lru_cache(maxsize=8192)
+def _plain_name(name: str) -> str:
+    return _strip_accents(name)
 
 
 def _strip_accents(text: str) -> str:
@@ -32,17 +38,24 @@ def normalize(text: str) -> str:
 
 def school_names(school: University) -> set[str]:
     """Mọi cách gọi một trường, đã chuẩn hoá."""
-    without_note = re.sub(r"\(.*?\)", "", school.name)
-    names = {school.name, without_note, school.acronym, school.acronym.replace("VNU - ", ""), *school.aliases}
+    return set(_names(school.name, school.acronym, tuple(school.aliases)))
+
+
+@lru_cache(maxsize=4096)  # Tính lại cho mọi trường ở mỗi lần dò thì mất vài chục ms
+def _names(name: str, acronym: str, aliases: tuple[str, ...]) -> frozenset[str]:
+    without_note = re.sub(r"\(.*?\)", "", name)
+    names = {name, without_note, acronym, acronym.replace("VNU - ", ""), *aliases}
     names = {normalize(name) for name in names} - {""}
     short = (_PLACE.sub("", name) for name in names)
-    return names | {name for name in short if len(name.split()) > 2 and name != "đại học quốc gia"}
+    return frozenset(names | {name for name in short if len(name.split()) > 2 and name != "đại học quốc gia"})
 
 
 def _positions(name: str, text: str, plain_text: str) -> Iterable[int]:
     # Tên một từ phải khớp cả dấu: "HAU" không phải là "hậu". Tên dài thì chấp nhận gõ không dấu.
     if " " in name:
-        name, text = _strip_accents(name), plain_text
+        name, text = _plain_name(name), plain_text
+    if name not in text:  # Nhanh hơn regex nhiều, mà hầu hết các tên đều không có
+        return ()
     return (m.start() for m in re.finditer(rf"\b{re.escape(name)}\b", text))
 
 

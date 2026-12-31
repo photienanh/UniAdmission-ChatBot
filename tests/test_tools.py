@@ -16,7 +16,7 @@ from uniadmission.database.models import University
 from uniadmission.rag.chunking import split_chunks
 from uniadmission.rag.text import clean, newest_year, terms
 from uniadmission.tools import universities as tools
-from uniadmission.tools import web
+from uniadmission.tools import cache, web
 from uniadmission.tools.base import RunContext, ToolError
 from uniadmission.tools.excerpt import excerpt, excerpts
 from uniadmission.tools.provinces import current_province
@@ -508,3 +508,36 @@ async def test_focus_shortens_a_long_section(knowledge, monkeypatch):
     assert len(short) <= tools.FOCUS_CHARS and "| Thú y | 77 |" in short and tools.FOCUSED_HINT in short
     whole = await lookup_universities(**args).run(context())
     assert "| Ngành số 999 | 999 |" in whole and len(whole) > 4 * len(short)
+
+
+async def test_web_results_are_reused_until_they_expire(fake_web, knowledge, monkeypatch):
+    good, bad = "https://uet.vnu.edu.vn/hb", "https://chet.example/x"
+
+    async def look(query):
+        ctx = context()
+        found = await web.search_web(query=query).run(ctx)
+        page = await web.read_page(url=good).run(ctx)
+        with pytest.raises(ToolError):
+            await web.read_page(url=bad).run(ctx)
+        assert [s["url"] for s in ctx.sources] == [good]  # Lấy từ bộ nhớ tạm vẫn phải ghi nguồn
+        return found, page
+
+    first = await look("học bổng UET")
+    assert await look(" Học bổng  uet") == first
+    assert fake_web == ["học bổng UET", good, bad, bad]  # Trang hỏng thì lần sau thử lại
+    await web.search_web(query="học bổng UET", published_within="year").run(context())
+    assert len(fake_web) == 5  # Giới hạn thời gian đăng khác là lần tìm khác
+
+    now = web.time.monotonic()
+    monkeypatch.setattr(cache.time, "monotonic", lambda: now + web.CACHE_SECONDS + 60)
+    await look("học bổng UET")
+    assert len(fake_web) == 8
+
+
+def test_cache_drops_the_least_recently_used():
+    items = cache.TTLCache(60, 2)
+    items.put("a", 1)
+    items.put("b", 2)
+    assert items.get("a") == 1
+    items.put("c", 3)
+    assert [items.get(k) for k in "abc"] == [1, None, 3]

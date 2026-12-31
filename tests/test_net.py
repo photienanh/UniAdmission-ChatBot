@@ -36,7 +36,7 @@ async def site(monkeypatch):
         path = head.split(" ")[1]
         seen.append((path, head.lower().split("host: ")[1].split("\r\n")[0]))
         headers, body = pages[path]
-        status = "302 Found" if "Location" in headers else "200 OK"
+        status = headers.get("Status") or ("302 Found" if "Location" in headers else "200 OK")
         lines = "".join(f"{k}: {v}\r\n" for k, v in {"Content-Type": "text/html", **headers}.items())
         try:
             writer.write(f"HTTP/1.1 {status}\r\n{lines}Connection: close\r\n\r\n".encode() + body)
@@ -68,6 +68,11 @@ async def test_internal_pages_are_never_read(site):
         with pytest.raises(net.BlockedAddress):
             await web._fetch_page(url)
     assert [path for path, _ in site.seen] == ["/"]
+
+
+async def test_error_pages_are_not_content(site):
+    site.pages["/cu"] = ({"Status": "404 Not Found"}, HTML.encode())
+    assert (await web._fetch_page(f"{site.url}/cu")).text == ""
 
 
 async def test_page_download_is_bounded(site, monkeypatch):
